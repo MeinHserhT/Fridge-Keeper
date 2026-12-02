@@ -22,12 +22,14 @@ import {
   LANGUAGE_LABELS,
 } from '@/lib/inventory-logic';
 import FoodIllustration from './FoodIllustration';
+import FeedbackPop, { type FeedbackPopData } from './FeedbackPop';
 
 interface ItemDetailModalProps {
   item: InventoryItem;
   todayIso: string;
   iconStyle: 'illustrated' | 'emoji';
   shelfLifeOverrides?: Partial<Record<FoodCategory, number>>;
+  feedback?: FeedbackPopData;
   onClose: () => void;
   onAdjustQuantity: (itemId: string, delta: number, unit?: GroceryUnit) => void;
   onMoveLocation: (itemId: string, location: StorageLocation) => void;
@@ -40,6 +42,7 @@ export default function ItemDetailModal({
   todayIso,
   iconStyle,
   shelfLifeOverrides,
+  feedback,
   onClose,
   onAdjustQuantity,
   onMoveLocation,
@@ -163,9 +166,12 @@ export default function ItemDetailModal({
           <div className="grid grid-cols-3 gap-3 bg-slate-50 rounded-xl p-3.5 border border-slate-100">
             <div>
               <p className="text-xs text-slate-500">Remaining</p>
-              <p className="text-base font-bold text-slate-900 font-mono tabular-nums mt-0.5">
-                {formatQuantityBadge(item.quantity, item.unit)}
-              </p>
+              <div className="relative inline-block mt-0.5">
+                <p className="text-base font-bold text-slate-900 font-mono tabular-nums">
+                  {formatQuantityBadge(item.quantity, item.unit)}
+                </p>
+                <FeedbackPop feedback={feedback} />
+              </div>
               <p className="text-[11px] text-slate-500 font-mono tabular-nums">
                 of {formatQuantityBadge(item.initialQuantity, item.unit)}
               </p>

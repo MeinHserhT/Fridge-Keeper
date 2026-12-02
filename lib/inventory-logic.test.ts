@@ -10,8 +10,11 @@ import {
   createInventoryFromDraft,
   exportInventoryToCsv,
   exportStateToJson,
+  findDuplicateReceipt,
+  formatFeedbackDelta,
   formatQuantityBadge,
   getItemAlertStatus,
+  mergeDraftIntoInventory,
   normalizeParsedReceiptDraft,
   parseImportedCsvItems,
   parseImportedJsonState,
@@ -449,4 +452,179 @@ test('computeScaledDimensions caps total pixels at 4 MP and max side at 4096 whi
   const small = computeScaledDimensions(800, 1200);
   assert.deepEqual(small, { width: 800, height: 1200 });
 });
+
+test('mergeDraftIntoInventory merges matching items, keeps older date when stocked, resets when depleted, and splits on unit/location mismatch', () => {
+  const existing: InventoryItem[] = [
+    {
+      id: 'existing-milk',
+      originalName: 'SUSU  SEGAR 1L',
+      englishName: 'Fresh Milk',
+      detectedLanguage: 'ms',
+      quantity: 1,
+      initialQuantity: 2,
+      unit: 'L',
+      unitPrice: 7.5,
+      lineTotal: 15,
+      currency: 'MYR',
+      location: 'FRIDGE',
+      shelfZone: 'fridge_top',
+      category: 'dairy',
+      iconKey: 'milk',
+      emoji: '🥛',
+      purchaseDate: '2026-11-28',
+      shelfLifeDays: 7,
+      addedAt: '2026-11-28T00:00:00Z',
+    },
+    {
+      id: 'existing-maggi-empty',
+      originalName: 'MAGGI AYAM 5X79G',
+      englishName: 'Maggi Chicken Noodles',
+      detectedLanguage: 'ms',
+      quantity: 0,
+      initialQuantity: 2,
+      unit: 'pcs',
+      unitPrice: 5.0,
+      lineTotal: 10,
+      currency: 'MYR',
+      location: 'CABINET',
+      shelfZone: 'cabinet_top',
+      category: 'grains',
+      iconKey: 'noodles',
+      emoji: '🍜',
+      purchaseDate: '2026-11-01',
+      shelfLifeDays: 180,
+      addedAt: '2026-11-01T00:00:00Z',
+    },
+  ];
+
+  const merged = mergeDraftIntoInventory(existing, {
+    storeName: 'Jaya Grocer',
+    purchaseDate: '2026-12-02',
+    currency: 'MYR',
+    receiptTotal: 32.5,
+    detectedLanguage: 'ms',
+    items: [
+      {
+        id: 'l1',
+        originalName: 'susu segar 1l', // Different case & single space -> must merge into existing-milk
+        englishName: 'Fresh Milk',
+        vietnameseName: 'Sữa tươi',
+        quantity: 2,
+        unit: 'L',
+        unitPrice: 8,
+        lineTotal: 16,
+        category: 'dairy',
+        location: 'FRIDGE',
+        iconKey: 'milk',
+        emoji: '🥛',
+        shelfLifeDays: 10,
+      },
+      {
+        id: 'l2',
+        originalName: 'MAGGI AYAM 5X79G', // Depleted -> must take new date & initialQuantity
+        englishName: 'Maggi Chicken Noodles',
+        vietnameseName: 'Mì Maggi gà',
+        quantity: 1,
+        unit: 'pcs',
+        unitPrice: 5.5,
+        lineTotal: 5.5,
+        category: 'grains',
+        location: 'CABINET',
+        iconKey: 'noodles',
+        emoji: '🍜',
+        shelfLifeDays: 180,
+      },
+      {
+        id: 'l3',
+        originalName: 'SUSU SEGAR 1L', // Different unit ('pcs') -> must NOT merge
+        englishName: 'Fresh Milk Pack',
+        quantity: 1,
+        unit: 'pcs',
+        unitPrice: 11,
+        lineTotal: 11,
+        category: 'dairy',
+        location: 'FRIDGE',
+        iconKey: 'milk',
+        emoji: '🥛',
+        shelfLifeDays: 7,
+      },
+    ],
+  });
+
+  assert.equal(merged.nextItems.length, 3);
+  const milk = merged.nextItems.find((i) => i.id === 'existing-milk')!;
+  assert.equal(milk.quantity, 3);
+  assert.equal(milk.initialQuantity, 3);
+  assert.equal(milk.purchaseDate, '2026-11-28', 'Stocked item must keep older purchaseDate');
+  assert.equal(milk.shelfLifeDays, 7, 'Stocked item must keep older shelfLifeDays');
+  assert.equal(milk.vietnameseName, 'Sữa tươi', 'Missing vietnameseName should be filled');
+
+  const maggi = merged.nextItems.find((i) => i.id === 'existing-maggi-empty')!;
+  assert.equal(maggi.quantity, 1);
+  assert.equal(maggi.initialQuantity, 1);
+  assert.equal(maggi.purchaseDate, '2026-12-02', 'Depleted item must take new purchaseDate');
+
+  assert.equal(merged.affectedIds.length, 3);
+  assert.equal(merged.feedbackDeltas.length, 3);
+});
+
+test('findDuplicateReceipt matches same store, date, currency, and total within tolerance', () => {
+  const existing = [
+    {
+      id: 'rcp-1',
+      storeName: 'Jaya  Grocer',
+      purchaseDate: '2026-12-01',
+      currency: 'MYR',
+      receiptTotal: 42.5,
+      itemsSum: 42.5,
+      detectedLanguage: 'ms',
+      itemCount: 3,
+      createdAt: '2026-12-01T10:00:00Z',
+      items: [],
+    },
+  ];
+
+  const dup = findDuplicateReceipt(existing, {
+    storeName: 'jaya grocer',
+    purchaseDate: '2026-12-01',
+    currency: 'MYR',
+    receiptTotal: 42.52,
+    detectedLanguage: 'ms',
+    items: [],
+  });
+  assert.equal(dup?.id, 'rcp-1');
+
+  const diffDate = findDuplicateReceipt(existing, {
+    storeName: 'Jaya Grocer',
+    purchaseDate: '2026-12-02',
+    currency: 'MYR',
+    receiptTotal: 42.5,
+    detectedLanguage: 'ms',
+    items: [],
+  });
+  assert.equal(diffDate, null);
+
+  const diffTotal = findDuplicateReceipt(existing, {
+    storeName: 'Jaya Grocer',
+    purchaseDate: '2026-12-01',
+    currency: 'MYR',
+    receiptTotal: 45.0,
+    detectedLanguage: 'ms',
+    items: [],
+  });
+  assert.equal(diffTotal, null);
+});
+
+test('formatFeedbackDelta formats count items without x prefix and preserves units for weighed items', () => {
+  assert.equal(formatFeedbackDelta(1, 'pcs'), '+1');
+  assert.equal(formatFeedbackDelta(-1, 'pcs'), '-1');
+  assert.equal(formatFeedbackDelta(2, 'pcs'), '+2');
+  assert.equal(formatFeedbackDelta(0.2, 'kg'), '+200g');
+  assert.equal(formatFeedbackDelta(-0.2, 'kg'), '-200g');
+  assert.equal(formatFeedbackDelta(1.5, 'kg'), '+1.5kg');
+  assert.equal(formatFeedbackDelta(-0.25, 'L'), '-250ml');
+  assert.equal(formatFeedbackDelta(1, 'L'), '+1L');
+  assert.equal(formatFeedbackDelta(1, 'pack'), '+1 pk');
+});
+
 
