@@ -340,7 +340,7 @@ export default function InsightsDashboard({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {insights.topUsedItems.map((u) => (
               <div
-                key={u.itemName}
+                key={`${u.itemId}-${u.unit}`}
                 className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between gap-2"
               >
                 <div className="flex items-start justify-between gap-2">

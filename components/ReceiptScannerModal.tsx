@@ -26,11 +26,13 @@ import type {
 import {
   CATEGORY_LABELS,
   classifyItemHeuristic,
+  DEFAULT_CURRENCY,
   formatMoney,
   getTodayIso,
   LANGUAGE_LABELS,
   reconcileReceiptTotal,
   roundMoney,
+  SUPPORTED_CURRENCIES,
   VALID_CATEGORIES,
   VALID_UNITS,
 } from '@/lib/inventory-logic';
@@ -75,7 +77,7 @@ export default function ReceiptScannerModal({
   const [draft, setDraft] = useState<ParsedReceiptDraft>(() => ({
     storeName: '',
     purchaseDate: getTodayIso(),
-    currency: defaultCurrency || 'USD',
+    currency: defaultCurrency || DEFAULT_CURRENCY,
     receiptTotal: 0,
     detectedLanguage: 'en',
     items: [],
@@ -229,7 +231,7 @@ export default function ReceiptScannerModal({
     setDraft({
       storeName: 'Local Grocery',
       purchaseDate: getTodayIso(),
-      currency: defaultCurrency || 'USD',
+      currency: defaultCurrency || DEFAULT_CURRENCY,
       receiptTotal: 0,
       detectedLanguage: 'en',
       items: [
@@ -658,7 +660,7 @@ export default function ReceiptScannerModal({
                     onChange={(e) => setDraft({ ...draft, currency: e.target.value })}
                     className="min-h-[38px] px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                   >
-                    {['USD', 'MYR', 'VND', 'JPY', 'THB', 'CNY', 'SGD', 'EUR', 'GBP'].map((c) => (
+                    {SUPPORTED_CURRENCIES.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

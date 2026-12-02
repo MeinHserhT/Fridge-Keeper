@@ -16,6 +16,7 @@ import {
   CATEGORY_LABELS,
   formatMoney,
   formatQuantityBadge,
+  getDefaultTapUseAmount,
   getItemAlertStatus,
   getQuickUseSteps,
   LANGUAGE_LABELS,
@@ -47,6 +48,7 @@ export default function ItemDetailModal({
 }: ItemDetailModalProps) {
   const alert = getItemAlertStatus(item, todayIso, shelfLifeOverrides);
   const quickSteps = getQuickUseSteps(item.unit);
+  const stepUnit = getDefaultTapUseAmount(item);
 
   const compatibleUnits: GroceryUnit[] =
     item.unit === 'kg' || item.unit === 'g'
@@ -59,6 +61,7 @@ export default function ItemDetailModal({
     item.unit === 'kg' ? '200' : item.unit === 'L' ? '250' : '1'
   );
   const [customUnit, setCustomUnit] = useState<GroceryUnit>(compatibleUnits[0]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const isTranslated =
     item.originalName.trim().toLowerCase() !== item.englishName.trim().toLowerCase();
@@ -214,17 +217,17 @@ export default function ItemDetailModal({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => onAdjustQuantity(item.id, -1, item.unit)}
+                  onClick={() => onAdjustQuantity(item.id, -stepUnit.amount, stepUnit.unit)}
                   disabled={item.quantity <= 0}
-                  aria-label={`Decrease ${item.englishName} by 1 ${item.unit}`}
+                  aria-label={`Decrease ${item.englishName} by ${stepUnit.amount} ${stepUnit.unit}`}
                   className="min-w-[40px] min-h-[40px] rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 flex items-center justify-center text-slate-800 transition-colors"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => onAdjustQuantity(item.id, 1, item.unit)}
-                  aria-label={`Increase ${item.englishName} by 1 ${item.unit}`}
+                  onClick={() => onAdjustQuantity(item.id, stepUnit.amount, stepUnit.unit)}
+                  aria-label={`Increase ${item.englishName} by ${stepUnit.amount} ${stepUnit.unit}`}
                   className="min-w-[40px] min-h-[40px] rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-800 transition-colors"
                 >
                   <Plus className="w-4 h-4" />
@@ -318,18 +321,38 @@ export default function ItemDetailModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={() => {
-              onDelete(item.id);
-              onClose();
-            }}
-            className="min-h-[40px] px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 transition-colors"
-          >
-            <Trash2 className="w-4 h-4" />
-            Remove item
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 bg-slate-50 border-t border-slate-100">
+          {confirmDelete ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-red-700">Remove this item?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onDelete(item.id);
+                  onClose();
+                }}
+                className="min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
+              >
+                Confirm remove
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="min-h-[40px] px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+              Remove item
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
