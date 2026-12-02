@@ -46,6 +46,7 @@ interface ReceiptScannerModalProps {
   defaultCurrency: string;
   onClose: () => void;
   onConfirmReceipt: (draft: ParsedReceiptDraft) => void;
+  onAuthRequired?: (status: 401 | 403) => void;
 }
 
 interface CropBounds {
@@ -61,6 +62,7 @@ export default function ReceiptScannerModal({
   defaultCurrency,
   onClose,
   onConfirmReceipt,
+  onAuthRequired,
 }: ReceiptScannerModalProps) {
   const [step, setStep] = useState<'upload' | 'review'>('upload');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
@@ -205,6 +207,11 @@ export default function ReceiptScannerModal({
           mimeType: processed.mimeType,
         }),
       });
+      if (res.status === 401 || res.status === 403) {
+        onAuthRequired?.(res.status);
+        onClose();
+        return;
+      }
       const data = (await res.json()) as { draft?: ParsedReceiptDraft; error?: string };
       if (!res.ok || !data.draft) {
         setScanError(data.error || 'Could not extract items from this receipt.');
