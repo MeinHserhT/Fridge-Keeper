@@ -5,6 +5,7 @@ import type {
   FridgeKeeperState,
   GroceryUnit,
   InventoryItem,
+  ParsedReceiptDraft,
   ParsedReceiptLine,
   ReceiptRecord,
   ShelfZone,
@@ -158,6 +159,13 @@ export function assignShelfZone(
   return 'cabinet_bottom';
 }
 
+export const VALID_ICON_KEYS: FoodIconKey[] = [
+  'milk', 'cheese', 'butter', 'yogurt', 'eggs', 'beef', 'chicken', 'fish', 'shrimp', 'tofu',
+  'apple', 'banana', 'orange', 'berries', 'tomato', 'broccoli', 'carrot', 'greens', 'onion', 'mushroom',
+  'juice', 'water', 'soda', 'sauce', 'ice_cream', 'frozen_food', 'rice', 'pasta', 'noodles', 'bread',
+  'cereal', 'canned', 'chips', 'oil', 'spices', 'coffee', 'cleaning', 'box',
+];
+
 interface HeuristicMatch {
   keywords: string[];
   category: FoodCategory;
@@ -167,9 +175,137 @@ interface HeuristicMatch {
   shelfLifeDays?: number;
 }
 
+/**
+ * Ordered so shelf-stable / flavored dry goods and household products match before fresh meat/seafood/dairy.
+ * Storage locations follow the single rule: spoils at room temperature within days -> FRIDGE,
+ * frozen/ice cream -> FREEZER, everything else -> CABINET.
+ */
 const HEURISTIC_RULES: HeuristicMatch[] = [
+  // 1. Household & non-food supplies (CABINET) — must precede "kem" (ice cream), "ham" (shampoo), "oil" (toilet)
   {
-    keywords: ['ice cream', 'gelato', 'sorbet', 'aiskrim', 'kem ', 'アイスクリーム', '冰淇淋', 'ไอศกรีม'],
+    keywords: [
+      'toothpaste', 'kem đánh răng', 'ubat gigi', 'shampoo', 'syampu', 'soap', 'sabun',
+      'detergent', 'dishwash', 'pencuci', 'serbuk pencuci', 'bleach', 'toilet roll',
+      'toilet paper', 'giấy vệ sinh', 'tissue', 'tisu', 'paper towel', 'cleaner', 'sponge',
+      'lampin', 'diaper', 'aluminium foil', 'aluminum foil', 'xà phòng', 'nước rửa',
+      'nước giặt', '洗剤', '洗衣液', 'น้ำยาล้างจาน',
+    ],
+    category: 'household',
+    location: 'CABINET',
+    iconKey: 'cleaning',
+    emoji: '🧴',
+    shelfLifeDays: 730,
+  },
+  // 2. Dry noodles, instant noodles & vermicelli (CABINET) — must precede chicken/beef/egg/prawn flavors
+  {
+    keywords: [
+      'instant noodle', 'instant noodles', 'ramen', 'mì gói', 'mì tôm', 'mì ăn liền',
+      'mì ly', 'mì trộn', 'hảo hảo', 'omachi', 'bún khô', 'miến', 'miến khô',
+      'phở khô', 'hủ tiếu khô', 'maggi', 'indomie', 'mee segera', 'mee goreng',
+      'mi goreng', 'bihun', 'bee hoon', 'mee hoon', 'rice vermicelli', 'vermicelli',
+      'egg noodle', 'egg noodles', 'mee telur', 'カップ麺', '方便面', 'มาม่า',
+    ],
+    category: 'grains',
+    location: 'CABINET',
+    iconKey: 'noodles',
+    emoji: '🍜',
+    shelfLifeDays: 180,
+  },
+  // 3. Canned goods (CABINET) — must precede fish/chicken (e.g. "AYAM BRAND SARDIN")
+  {
+    keywords: [
+      'canned', 'sardine', 'sardines', 'sardin', 'baked beans', 'canned tuna',
+      'đồ hộp', 'cá hộp', 'tin', '缶詰', '罐头', 'กระป๋อง',
+    ],
+    category: 'canned',
+    location: 'CABINET',
+    iconKey: 'canned',
+    emoji: '🥫',
+    shelfLifeDays: 365,
+  },
+  // 4. Spices, curry powder, stock cubes & cooking oil (CABINET) — must precede meat/fish flavors
+  {
+    keywords: [
+      'serbuk kari', 'curry powder', 'bột cà ri', 'perencah', 'kiub pati', 'chicken essence',
+      'stock cube', 'seasoning', 'hạt nêm', 'bột ngọt', 'ajinomoto', 'spice', 'spices',
+      'gia vị', 'salt', 'sugar', 'black pepper', 'white pepper', 'pepper', 'muối', 'đường',
+      'tiêu', 'garam', 'gula', 'lada', 'lada hitam', '塩', '砂糖', '盐', 'เกลือ',
+    ],
+    category: 'spices_oil',
+    location: 'CABINET',
+    iconKey: 'spices',
+    emoji: '🧂',
+    shelfLifeDays: 365,
+  },
+  {
+    keywords: [
+      'cooking oil', 'olive oil', 'vegetable oil', 'sesame oil', 'oil',
+      'dầu ăn', 'minyak masak', 'minyak', '油', 'น้ำมัน',
+    ],
+    category: 'spices_oil',
+    location: 'CABINET',
+    iconKey: 'oil',
+    emoji: '🫒',
+    shelfLifeDays: 365,
+  },
+  // 5. Bottled sauces & condiments (CABINET per Q11) — must precede fish/tomato/chilli
+  {
+    keywords: [
+      'soy sauce', 'sweet soy sauce', 'fish sauce', 'oyster sauce', 'chilli sauce', 'chili sauce',
+      'tomato sauce', 'kicap', 'kicap manis', 'kicap masin', 'sos', 'sos cili', 'sos tomato',
+      'sos tiram', 'sambal', 'ketchup', 'mayo', 'mayonnaise', 'mustard', 'vinegar', 'cuka',
+      'nước tương', 'nước mắm', 'tương ớt', 'tương cà', 'dầu hào', 'sauce',
+      '醤油', 'ソース', '酱油', 'ซอส',
+    ],
+    category: 'sauces',
+    location: 'CABINET',
+    iconKey: 'sauce',
+    emoji: '🫙',
+    shelfLifeDays: 180,
+  },
+  // 6. Shelf-stable milk, coffee, tea, soft drinks & bottled water (CABINET per Q11)
+  {
+    keywords: [
+      'uht', 'susu uht', 'sữa tiệt trùng', 'condensed milk', 'susu pekat', 'sữa đặc',
+      'evaporated milk', 'susu cair', 'milk powder', 'susu tepung', 'sữa bột',
+      'coconut milk', 'santan', 'nước cốt dừa', 'milo', 'ovaltine',
+      'coffee', 'cocoa', 'cà phê', 'kopi', 'コーヒー', '咖啡', 'กาแฟ',
+      'tea', 'trà', 'teh', 'お茶', '茶', 'ชา',
+    ],
+    category: 'drinks',
+    location: 'CABINET',
+    iconKey: 'coffee',
+    emoji: '☕',
+    shelfLifeDays: 180,
+  },
+  {
+    keywords: [
+      'mineral water', 'drinking water', 'bottled water', 'sparkling water', 'spring water',
+      'nước suối', 'nước khoáng', 'air mineral', 'air minuman', '矿泉水', 'น้ำดื่ม',
+    ],
+    category: 'drinks',
+    location: 'CABINET',
+    iconKey: 'water',
+    emoji: '💧',
+    shelfLifeDays: 365,
+  },
+  {
+    keywords: [
+      'soda', 'cola', 'coca-cola', 'pepsi', 'sprite', '100plus', 'isotonic', 'soft drink',
+      'beer', 'bia', 'sirap', 'kordial', 'minuman', 'nước ngọt', 'packaged juice',
+    ],
+    category: 'drinks',
+    location: 'CABINET',
+    iconKey: 'soda',
+    emoji: '🥤',
+    shelfLifeDays: 180,
+  },
+  // 7. Frozen & ice cream (FREEZER) - before snacks (chocolate) & root produce (kentang goreng)
+  {
+    keywords: [
+      'ice cream', 'gelato', 'sorbet', 'aiskrim', 'cornetto', 'magnum', 'kem',
+      'アイスクリーム', '冰淇淋', 'ไอศกรีม',
+    ],
     category: 'frozen',
     location: 'FREEZER',
     iconKey: 'ice_cream',
@@ -177,15 +313,94 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 60,
   },
   {
-    keywords: ['frozen', 'dumpling', 'gyoza', 'nugget', 'french fries', 'đông lạnh', 'sejuk beku', '冷凍', '冷冻', 'แช่แข็ง', 'pizza'],
+    keywords: [
+      'frozen', 'sejuk beku', 'đông lạnh', 'nugget', 'nuggets', 'nuget',
+      'ramly burger', 'dumpling', 'gyoza', 'french fries', 'kentang goreng',
+      'pizza', '冷凍', '冷冻', 'แช่แข็ง',
+    ],
     category: 'frozen',
     location: 'FREEZER',
     iconKey: 'frozen_food',
     emoji: '🧊',
     shelfLifeDays: 90,
   },
+  // 8. Snacks, crackers, dried anchovies, peanut butter, biscuits, chocolate (CABINET)
   {
-    keywords: ['milk', 'sữa tươi', 'susu', '牛乳', 'ミルク', '牛奶', 'นม', 'oat milk', 'soy milk'],
+    keywords: [
+      'keropok', 'bánh phồng', 'ikan bilis', 'peanut butter', 'mentega kacang',
+      'butter cookie', 'butter cookies', 'chocolate', 'coklat', 'biskut', 'biscuit',
+      'cookie', 'cookies', 'chip', 'chips', 'crisp', 'cracker', 'crackers', 'snack',
+      'snacks', 'pringles', 'kek', 'cake', 'お菓子', '零食', 'ขนม',
+    ],
+    category: 'snacks',
+    location: 'CABINET',
+    iconKey: 'chips',
+    emoji: '🥨',
+    shelfLifeDays: 90,
+  },
+  {
+    keywords: ['cereal', 'granola', 'cornflakes', 'oatmeal', 'oats', 'ngũ cốc', 'シリアル', '麦片', 'ซีเรียล'],
+    category: 'snacks',
+    location: 'CABINET',
+    iconKey: 'cereal',
+    emoji: '🥣',
+    shelfLifeDays: 180,
+  },
+  // 9. Bakery, rice, pasta, flour (CABINET)
+  {
+    keywords: [
+      'bread', 'loaf', 'bun', 'buns', 'baguette', 'croissant', 'bánh mì',
+      'roti', 'gardenia', 'パン', '面包', 'ขนมปัง',
+    ],
+    category: 'bakery',
+    location: 'CABINET',
+    iconKey: 'bread',
+    emoji: '🍞',
+    shelfLifeDays: 5,
+  },
+  {
+    keywords: ['rice', 'jasmine', 'basmati', 'gạo', 'beras', '白米', '米', 'ข้าว'],
+    category: 'grains',
+    location: 'CABINET',
+    iconKey: 'rice',
+    emoji: '🍚',
+    shelfLifeDays: 365,
+  },
+  {
+    keywords: ['pasta', 'spaghetti', 'macaroni', 'penne', 'flour', 'tepung', 'bột mì', 'パスタ', '意面', 'พาสต้า'],
+    category: 'grains',
+    location: 'CABINET',
+    iconKey: 'pasta',
+    emoji: '🍝',
+    shelfLifeDays: 365,
+  },
+  // 10. Shelf-stable root produce: onion, garlic, shallot, potato (CABINET per Q11)
+  {
+    keywords: [
+      'onion', 'onions', 'garlic', 'shallot', 'shallots', 'potato', 'potatoes',
+      'bawang', 'bawang besar', 'bawang putih', 'bawang merah', 'kentang', 'ubi kentang',
+      'hành', 'hành tây', 'hành tím', 'tỏi', 'khoai tây', '玉ねぎ', '洋葱', 'หอม',
+    ],
+    category: 'produce',
+    location: 'CABINET',
+    iconKey: 'onion',
+    emoji: '🧅',
+    shelfLifeDays: 21,
+  },
+  // 11. Fresh dairy, chilled drinks & tofu (FRIDGE)
+  {
+    keywords: ['fresh juice', 'orange juice', 'nước ép tươi', 'nước ép', 'cold-pressed'],
+    category: 'drinks',
+    location: 'FRIDGE',
+    iconKey: 'juice',
+    emoji: '🧃',
+    shelfLifeDays: 7,
+  },
+  {
+    keywords: [
+      'fresh milk', 'susu segar', 'sữa tươi', 'milk', 'susu', 'oat milk', 'soy milk',
+      '牛乳', 'ミルク', '牛奶', 'นม',
+    ],
     category: 'dairy',
     location: 'FRIDGE',
     iconKey: 'milk',
@@ -193,7 +408,7 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 7,
   },
   {
-    keywords: ['yogurt', 'yoghurt', 'sữa chua', 'ヨーグルト', '酸奶', 'โยเกิร์ต'],
+    keywords: ['yogurt', 'yoghurt', 'sữa chua', 'vitagen', 'yakult', 'dadih', 'ヨーグルト', '酸奶', 'โยเกิร์ต'],
     category: 'dairy',
     location: 'FRIDGE',
     iconKey: 'yogurt',
@@ -209,7 +424,7 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 21,
   },
   {
-    keywords: ['butter', 'margarine', 'bơ ', 'mentega', 'バター', '黄油', 'เนย'],
+    keywords: ['butter', 'margarine', 'bơ', 'mentega', 'バター', '黄油', 'เนย'],
     category: 'dairy',
     location: 'FRIDGE',
     iconKey: 'butter',
@@ -217,15 +432,25 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 30,
   },
   {
-    keywords: ['egg', 'trứng', 'telur', '卵', 'たまご', '鸡蛋', 'ไข่'],
+    keywords: ['tofu', 'đậu phụ', 'đậu hũ', 'tauhu', 'tempe', 'tempeh', '豆腐', 'เต้าหู้'],
+    category: 'dairy',
+    location: 'FRIDGE',
+    iconKey: 'tofu',
+    emoji: '🧊',
+    shelfLifeDays: 6,
+  },
+  // 12. Eggs (FRIDGE per Q11)
+  {
+    keywords: ['egg', 'eggs', 'trứng', 'telur', '卵', 'たまご', '鸡蛋', 'ไข่'],
     category: 'eggs',
     location: 'FRIDGE',
     iconKey: 'eggs',
     emoji: '🥚',
     shelfLifeDays: 21,
   },
+  // 13. Fresh meat & seafood (FRIDGE)
   {
-    keywords: ['chicken', 'poultry', 'gà', 'ayam', '鶏', 'チキン', '鸡肉', 'ไก่'],
+    keywords: ['chicken', 'poultry', 'duck', 'gà', 'vịt', 'ayam', 'itik', '鶏', 'チキン', '鸡肉', 'ไก่'],
     category: 'meat',
     location: 'FRIDGE',
     iconKey: 'chicken',
@@ -233,7 +458,10 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 3,
   },
   {
-    keywords: ['beef', 'steak', 'pork', 'lamb', 'bacon', 'sausage', 'ham', 'thịt', 'daging', '牛', '豚', '肉', 'หมู', 'เนื้อ'],
+    keywords: [
+      'beef', 'steak', 'pork', 'lamb', 'mutton', 'bacon', 'sausage', 'ham',
+      'thịt', 'daging', 'lembu', 'kambing', '牛', '豚', '肉', 'หมู', 'เนื้อ',
+    ],
     category: 'meat',
     location: 'FRIDGE',
     iconKey: 'beef',
@@ -241,7 +469,7 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 3,
   },
   {
-    keywords: ['shrimp', 'prawn', 'tôm', 'udang', 'エビ', '虾', 'กุ้ง'],
+    keywords: ['shrimp', 'prawn', 'prawns', 'squid', 'crab', 'cockles', 'tôm', 'mực', 'cua', 'udang', 'sotong', 'ketam', 'kerang', 'エビ', '虾', 'กุ้ง'],
     category: 'seafood',
     location: 'FRIDGE',
     iconKey: 'shrimp',
@@ -249,23 +477,16 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 2,
   },
   {
-    keywords: ['salmon', 'tuna', 'fish', 'fillet', 'cá ', 'ikan', '魚', 'サーモン', '鱼', 'ปลา'],
+    keywords: ['salmon', 'tuna', 'fish', 'fillet', 'cá', 'ikan', '魚', 'サーモン', '鱼', 'ปลา'],
     category: 'seafood',
     location: 'FRIDGE',
     iconKey: 'fish',
     emoji: '🐟',
     shelfLifeDays: 2,
   },
+  // 14. Fresh vegetables, herbs, fresh noodles & fruit (FRIDGE)
   {
-    keywords: ['tofu', 'đậu phụ', 'tauhu', '豆腐', 'เต้าหู้'],
-    category: 'dairy',
-    location: 'FRIDGE',
-    iconKey: 'tofu',
-    emoji: '🧊',
-    shelfLifeDays: 6,
-  },
-  {
-    keywords: ['apple', 'táo', 'epal', 'りんご', '苹果', 'แอปเปิ้ล'],
+    keywords: ['apple', 'apples', 'táo', 'epal', 'りんご', '苹果', 'แอปเปิ้ล'],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'apple',
@@ -273,7 +494,7 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 14,
   },
   {
-    keywords: ['banana', 'chuối', 'pisang', 'バナナ', '香蕉', 'กล้วย'],
+    keywords: ['banana', 'bananas', 'chuối', 'pisang', 'バナナ', '香蕉', 'กล้วย'],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'banana',
@@ -281,7 +502,7 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 5,
   },
   {
-    keywords: ['orange', 'lemon', 'lime', 'citrus', 'cam ', 'oren', 'オレンジ', '橙', 'ส้ม'],
+    keywords: ['orange', 'oranges', 'lemon', 'lime', 'citrus', 'cam', 'chanh', 'oren', 'limau', 'オレンジ', '橙', 'ส้ม'],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'orange',
@@ -289,15 +510,19 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 12,
   },
   {
-    keywords: ['berry', 'strawberry', 'blueberry', 'grape', 'dâu', 'いちご', '草莓', 'สตรอว์เบอร์รี่'],
+    keywords: [
+      'berry', 'berries', 'strawberry', 'blueberry', 'grape', 'grapes', 'watermelon',
+      'papaya', 'mango', 'pineapple', 'dâu', 'nho', 'dưa hấu', 'xoài',
+      'anggur', 'tembikai', 'betik', 'mangga', 'nanas', 'いちご', '草莓', 'สตรอว์เบอร์รี่',
+    ],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'berries',
     emoji: '🍓',
-    shelfLifeDays: 4,
+    shelfLifeDays: 5,
   },
   {
-    keywords: ['tomato', 'cà chua', 'トマト', '番茄', 'มะเขือเทศ'],
+    keywords: ['tomato', 'tomatoes', 'cà chua', 'トマト', '番茄', 'มะเขือเทศ'],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'tomato',
@@ -305,7 +530,7 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 7,
   },
   {
-    keywords: ['broccoli', 'bông cải', 'brokoli', 'ブロッコリー', '西兰花', 'บรอกโคลี'],
+    keywords: ['broccoli', 'cauliflower', 'bông cải', 'brokoli', 'bunga kubis', 'ブロッコリー', '西兰花', 'บรอกโคลี'],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'broccoli',
@@ -313,7 +538,7 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 5,
   },
   {
-    keywords: ['carrot', 'cà rốt', 'lobak', 'にんじん', '胡萝卜', 'แครอท'],
+    keywords: ['carrot', 'carrots', 'cà rốt', 'lobak', 'にんじん', '胡萝卜', 'แครอท'],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'carrot',
@@ -321,7 +546,7 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 14,
   },
   {
-    keywords: ['mushroom', 'nấm', 'cendawan', 'きのこ', '蘑菇', 'เห็ด'],
+    keywords: ['mushroom', 'mushrooms', 'nấm', 'cendawan', 'きのこ', '蘑菇', 'เห็ด'],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'mushroom',
@@ -329,142 +554,54 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     shelfLifeDays: 5,
   },
   {
-    keywords: ['onion', 'garlic', 'shallot', 'hành', 'tỏi', 'bawang', '玉ねぎ', '洋葱', 'หอม'],
-    category: 'produce',
-    location: 'FRIDGE',
-    iconKey: 'onion',
-    emoji: '🧅',
-    shelfLifeDays: 21,
-  },
-  {
-    keywords: ['spinach', 'lettuce', 'cabbage', 'kale', 'bok choy', 'rau', 'sayur', 'sawi', 'ผัก', '野菜', '青菜', 'salad', 'avocado', 'cucumber'],
+    keywords: [
+      'spinach', 'water spinach', 'lettuce', 'cabbage', 'kale', 'bok choy', 'salad',
+      'avocado', 'cucumber', 'eggplant', 'bell pepper', 'chilli', 'chili', 'ginger', 'lemongrass',
+      'bayam', 'kangkung', 'sawi', 'kubis', 'sayur', 'timun', 'tauge', 'terung', 'rebung',
+      'kacang panjang', 'daun sup', 'halia', 'serai', 'cili', 'cili merah',
+      'rau', 'cải', 'dưa leo', 'ớt', 'gừng', 'sả', 'kuey teow', 'mee kuning',
+      'ผัก', '野菜', '青菜',
+    ],
     category: 'produce',
     location: 'FRIDGE',
     iconKey: 'greens',
     emoji: '🥬',
     shelfLifeDays: 5,
   },
+  // Broad 'water' fallback after produce so 'Water Spinach' stays FRIDGE
   {
-    keywords: ['juice', 'nước ép', 'jus', 'ジュース', '果汁', 'น้ำผลไม้'],
+    keywords: ['water'],
     category: 'drinks',
-    location: 'FRIDGE',
-    iconKey: 'juice',
-    emoji: '🧃',
-    shelfLifeDays: 10,
-  },
-  {
-    keywords: ['water', 'nước suối', 'air mineral', '水', 'น้ำดื่ม'],
-    category: 'drinks',
-    location: 'FRIDGE',
+    location: 'CABINET',
     iconKey: 'water',
     emoji: '💧',
-    shelfLifeDays: 180,
-  },
-  {
-    keywords: ['soda', 'cola', 'tea', 'trà', 'teh', 'お茶', '茶', 'ชา', 'drink', 'beer'],
-    category: 'drinks',
-    location: 'FRIDGE',
-    iconKey: 'soda',
-    emoji: '🥤',
-    shelfLifeDays: 60,
-  },
-  {
-    keywords: ['sauce', 'ketchup', 'mayo', 'mustard', 'soy sauce', 'fish sauce', 'sambal', 'chilli', 'nước mắm', 'tương', 'sos', '醤油', 'ソース', '酱油', 'ซอส'],
-    category: 'sauces',
-    location: 'FRIDGE',
-    iconKey: 'sauce',
-    emoji: '🫙',
-    shelfLifeDays: 90,
-  },
-  {
-    keywords: ['bread', 'loaf', 'bun', 'baguette', 'croissant', 'bánh mì', 'roti', 'パン', '面包', 'ขนมปัง'],
-    category: 'bakery',
-    location: 'CABINET',
-    iconKey: 'bread',
-    emoji: '🍞',
-    shelfLifeDays: 5,
-  },
-  {
-    keywords: ['rice', 'jasmine', 'basmati', 'gạo', 'beras', '米', 'ข้าว'],
-    category: 'grains',
-    location: 'CABINET',
-    iconKey: 'rice',
-    emoji: '🍚',
     shelfLifeDays: 365,
-  },
-  {
-    keywords: ['instant noodle', 'ramen', 'mì gói', 'maggi', 'mee segera', 'カップ麺', '方便面', 'มาม่า', 'noodle', 'phở'],
-    category: 'grains',
-    location: 'CABINET',
-    iconKey: 'noodles',
-    emoji: '🍜',
-    shelfLifeDays: 180,
-  },
-  {
-    keywords: ['pasta', 'spaghetti', 'macaroni', 'penne', 'パスタ', '意面', 'พาสต้า', 'flour', 'oats'],
-    category: 'grains',
-    location: 'CABINET',
-    iconKey: 'pasta',
-    emoji: '🍝',
-    shelfLifeDays: 365,
-  },
-  {
-    keywords: ['cereal', 'granola', 'cornflakes', 'oatmeal', 'ngũ cốc', 'シリアル', '麦片', 'ซีเรียล'],
-    category: 'snacks',
-    location: 'CABINET',
-    iconKey: 'cereal',
-    emoji: '🥣',
-    shelfLifeDays: 180,
-  },
-  {
-    keywords: ['can ', 'canned', 'sardine', 'baked beans', 'soup', 'đồ hộp', 'tin ', '缶詰', '罐头', 'กระป๋อง'],
-    category: 'canned',
-    location: 'CABINET',
-    iconKey: 'canned',
-    emoji: '🥫',
-    shelfLifeDays: 365,
-  },
-  {
-    keywords: ['oil', 'olive oil', 'cooking oil', 'dầu ăn', 'minyak', '油', 'น้ำมัน'],
-    category: 'spices_oil',
-    location: 'CABINET',
-    iconKey: 'oil',
-    emoji: '🫒',
-    shelfLifeDays: 365,
-  },
-  {
-    keywords: ['salt', 'pepper', 'sugar', 'spice', 'curry', 'seasoning', 'muối', 'đường', 'tiêu', 'garam', 'gula', '塩', '砂糖', '盐', 'เกลือ'],
-    category: 'spices_oil',
-    location: 'CABINET',
-    iconKey: 'spices',
-    emoji: '🧂',
-    shelfLifeDays: 365,
-  },
-  {
-    keywords: ['coffee', 'cocoa', 'cà phê', 'kopi', 'コーヒー', '咖啡', 'กาแฟ'],
-    category: 'snacks',
-    location: 'CABINET',
-    iconKey: 'coffee',
-    emoji: '☕',
-    shelfLifeDays: 180,
-  },
-  {
-    keywords: ['chip', 'crisp', 'cracker', 'biscuit', 'cookie', 'chocolate', 'snack', 'bánh', 'keropok', 'お菓子', '零食', 'ขนม'],
-    category: 'snacks',
-    location: 'CABINET',
-    iconKey: 'chips',
-    emoji: '🥨',
-    shelfLifeDays: 90,
-  },
-  {
-    keywords: ['soap', 'detergent', 'dishwash', 'bleach', 'tissue', 'paper towel', 'cleaner', 'sponge', 'xà phòng', 'nước rửa', 'sabun', '洗剤', '洗衣液', 'น้ำยาล้างจาน'],
-    category: 'household',
-    location: 'CABINET',
-    iconKey: 'cleaning',
-    emoji: '🧴',
-    shelfLifeDays: 730,
   },
 ];
+
+interface CompiledHeuristicRule extends HeuristicMatch {
+  matchers: Array<(haystack: string) => boolean>;
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildKeywordMatcher(keyword: string): (haystack: string) => boolean {
+  const normalized = keyword.normalize('NFC').toLowerCase().trim();
+  // CJK/Japanese/Thai scripts do not separate words with spaces
+  const isNonSpacedScript = /[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]/.test(normalized);
+  if (isNonSpacedScript) {
+    return (haystack: string) => haystack.includes(normalized);
+  }
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(normalized)}(?![\\p{L}\\p{N}])`, 'u');
+  return (haystack: string) => re.test(haystack);
+}
+
+const COMPILED_HEURISTIC_RULES: CompiledHeuristicRule[] = HEURISTIC_RULES.map((rule) => ({
+  ...rule,
+  matchers: rule.keywords.map(buildKeywordMatcher),
+}));
 
 export function classifyItemHeuristic(
   originalName: string,
@@ -477,9 +614,9 @@ export function classifyItemHeuristic(
   emoji: string;
   shelfLifeDays: number;
 } {
-  const haystack = `${originalName} ${englishName ?? ''}`.toLowerCase();
-  for (const rule of HEURISTIC_RULES) {
-    if (rule.keywords.some((kw) => haystack.includes(kw))) {
+  const haystack = `${originalName} ${englishName ?? ''}`.normalize('NFC').toLowerCase();
+  for (const rule of COMPILED_HEURISTIC_RULES) {
+    if (rule.matchers.some((match) => match(haystack))) {
       return {
         category: rule.category,
         location: rule.location,
@@ -1024,6 +1161,10 @@ export function parseImportedJsonState(raw: string): {
       .map((item, idx) => {
         const originalName = String(item.originalName || item.englishName || `Item ${idx + 1}`).slice(0, 120);
         const englishName = String(item.englishName || originalName).slice(0, 120);
+        const vietnameseName =
+          typeof item.vietnameseName === 'string' && item.vietnameseName.trim()
+            ? item.vietnameseName.trim().slice(0, 120)
+            : undefined;
 
         const hasValidLoc = VALID_LOCATIONS.includes(item.location);
         const hasValidCat = VALID_CATEGORIES.includes(item.category);
@@ -1053,6 +1194,7 @@ export function parseImportedJsonState(raw: string): {
           receiptId: item.receiptId ? String(item.receiptId) : undefined,
           originalName,
           englishName,
+          vietnameseName,
           detectedLanguage: String(item.detectedLanguage || 'en').slice(0, 10),
           quantity: roundQty(quantity),
           initialQuantity: roundQty(initialQuantity),
@@ -1103,12 +1245,17 @@ export function parseImportedJsonState(raw: string): {
               .map((l) => {
                 const orig = String(l.originalName || l.englishName || 'Item').slice(0, 120);
                 const eng = String(l.englishName || orig).slice(0, 120);
+                const vie =
+                  typeof l.vietnameseName === 'string' && l.vietnameseName.trim()
+                    ? l.vietnameseName.trim().slice(0, 120)
+                    : undefined;
                 const cat: FoodCategory = VALID_CATEGORIES.includes(l.category) ? l.category : 'other';
                 const loc: StorageLocation = VALID_LOCATIONS.includes(l.location) ? l.location : 'CABINET';
                 const unit: GroceryUnit = VALID_UNITS.includes(l.unit) ? l.unit : 'pcs';
                 return {
                   originalName: orig,
                   englishName: eng,
+                  vietnameseName: vie,
                   quantity: roundQty(Math.max(0, Number(l.quantity) || 0)),
                   unit,
                   unitPrice: roundMoney(Math.max(0, Number(l.unitPrice) || 0)),
@@ -1210,6 +1357,7 @@ export function exportInventoryToCsv(items: InventoryItem[]): string {
   const headers = [
     'originalName',
     'englishName',
+    'vietnameseName',
     'quantity',
     'initialQuantity',
     'unit',
@@ -1226,6 +1374,7 @@ export function exportInventoryToCsv(items: InventoryItem[]): string {
     [
       item.originalName,
       item.englishName,
+      item.vietnameseName ?? '',
       item.quantity,
       item.initialQuantity,
       item.unit,
@@ -1287,6 +1436,7 @@ export function parseImportedCsvItems(
 
   const idxOrig = col('originalName');
   const idxEng = col('englishName');
+  const idxVie = col('vietnameseName');
   if (idxOrig === -1 && idxEng === -1) {
     return { ok: false, error: 'CSV must include an originalName or englishName column.' };
   }
@@ -1299,6 +1449,7 @@ export function parseImportedCsvItems(
     const cleanCell = (idx: number) => (idx >= 0 ? (cells[idx] ?? '').replace(/^'/, '') : '');
     const originalName = cleanCell(idxOrig) || cleanCell(idxEng);
     const englishName = cleanCell(idxEng) || originalName;
+    const vietnameseRaw = cleanCell(idxVie);
     if (!originalName) continue;
 
     const fallback = classifyItemHeuristic(originalName, englishName);
@@ -1329,6 +1480,7 @@ export function parseImportedCsvItems(
       id: `csv-${Date.now()}-${i}`,
       originalName: originalName.slice(0, 120),
       englishName: englishName.slice(0, 120),
+      vietnameseName: vietnameseRaw ? vietnameseRaw.slice(0, 120) : undefined,
       detectedLanguage: originalName.toLowerCase() === englishName.toLowerCase() ? 'en' : 'auto',
       quantity,
       initialQuantity,
@@ -1372,6 +1524,7 @@ export function createInventoryFromDraft(
     receiptId,
     originalName: line.originalName.trim() || line.englishName.trim() || 'Grocery Item',
     englishName: line.englishName.trim() || line.originalName.trim() || 'Grocery Item',
+    vietnameseName: line.vietnameseName?.trim() || undefined,
     detectedLanguage: draft.detectedLanguage || 'en',
     quantity: roundQty(Math.max(0, line.quantity)),
     initialQuantity: roundQty(Math.max(0.01, line.quantity)),
@@ -1403,6 +1556,7 @@ export function createInventoryFromDraft(
     items: newItems.map((i) => ({
       originalName: i.originalName,
       englishName: i.englishName,
+      vietnameseName: i.vietnameseName,
       quantity: i.initialQuantity,
       unit: i.unit,
       unitPrice: i.unitPrice,
@@ -1414,4 +1568,177 @@ export function createInventoryFromDraft(
   };
 
   return { receipt, newItems };
+}
+
+// --- Receipt OCR Normalization & Image Scaling ---
+
+export function normalizeCurrencyCode(raw: unknown): string {
+  const code = String(raw || '').trim().toUpperCase();
+  if (!code) return DEFAULT_CURRENCY;
+  if (code === 'RM' || code === 'RINGGIT' || code === 'MYR$') return 'MYR';
+  return code.slice(0, 8);
+}
+
+function normalizeUnit(raw: unknown): GroceryUnit {
+  const lower = String(raw || '').trim().toLowerCase();
+  if (lower === 'kg' || lower === 'kgs') return 'kg';
+  if (lower === 'g' || lower === 'gm' || lower === 'gram' || lower === 'grams') return 'g';
+  if (lower === 'l' || lower === 'lt' || lower === 'liter' || lower === 'litre') return 'L';
+  if (lower === 'ml') return 'ml';
+  if (lower === 'pack' || lower === 'pkt' || lower === 'pk') return 'pack';
+  return 'pcs';
+}
+
+export function normalizeParsedReceiptDraft(
+  raw: unknown,
+  fallbackDate: string = getTodayIso()
+):
+  | { ok: true; draft: ParsedReceiptDraft }
+  | { ok: false; code: 'INVALID_FORMAT' | 'EMPTY_ITEMS' } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, code: 'INVALID_FORMAT' };
+  }
+  const parsed = raw as {
+    storeName?: unknown;
+    purchaseDate?: unknown;
+    currency?: unknown;
+    receiptTotal?: unknown;
+    detectedLanguage?: unknown;
+    items?: unknown;
+  };
+
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+  const normalizedItems: ParsedReceiptLine[] = [];
+
+  for (let idx = 0; idx < rawItems.length; idx++) {
+    const row = rawItems[idx];
+    if (!row || typeof row !== 'object') continue;
+    const rec = row as Record<string, unknown>;
+
+    // Drop negative-amount lines (discounts/vouchers/rounding adjustments) instead of making them positive
+    const rawLineTotal = Number(rec.lineTotal);
+    const rawUnitPrice = Number(rec.unitPrice);
+    if (
+      (Number.isFinite(rawLineTotal) && rawLineTotal < 0) ||
+      (Number.isFinite(rawUnitPrice) && rawUnitPrice < 0)
+    ) {
+      continue;
+    }
+
+    const rawOrig = String(rec.originalName || rec.englishName || '').trim().slice(0, 120);
+    const rawEng = String(rec.englishName || rawOrig).trim().slice(0, 120);
+    if (!rawOrig && !rawEng) continue;
+    const originalName = rawOrig || rawEng;
+    const englishName = rawEng || originalName;
+    const rawVie =
+      typeof rec.vietnameseName === 'string' && rec.vietnameseName.trim()
+        ? rec.vietnameseName.trim().slice(0, 120)
+        : undefined;
+
+    const fallback = classifyItemHeuristic(originalName, englishName);
+    const unit = normalizeUnit(rec.unit);
+
+    const rawLoc = String(rec.location || '').trim().toUpperCase() as StorageLocation;
+    const location: StorageLocation = VALID_LOCATIONS.includes(rawLoc)
+      ? rawLoc
+      : fallback.location;
+
+    const rawCat = String(rec.category || '').trim().toLowerCase() as FoodCategory;
+    const category: FoodCategory = VALID_CATEGORIES.includes(rawCat)
+      ? rawCat
+      : fallback.category;
+
+    const rawIcon = String(rec.iconKey || '').trim() as FoodIconKey;
+    const iconKey: FoodIconKey = VALID_ICON_KEYS.includes(rawIcon)
+      ? rawIcon
+      : fallback.iconKey;
+
+    const rawQty = Number(rec.quantity);
+    const quantity = roundQty(Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 1);
+
+    // Trust printed lineTotal when present; derive unitPrice if missing or inconsistent with lineTotal (Bug 19)
+    const hasLineTotal = Number.isFinite(rawLineTotal) && rawLineTotal >= 0;
+    const hasUnitPrice = Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0;
+    const lineTotal = roundMoney(
+      hasLineTotal ? rawLineTotal : hasUnitPrice ? rawUnitPrice * quantity : 0
+    );
+    const unitPriceFromTotal = quantity > 0 ? roundMoney(lineTotal / quantity) : lineTotal;
+    const unitPriceMatches =
+      hasUnitPrice && Math.abs(roundMoney(rawUnitPrice * quantity) - lineTotal) <= 0.05;
+    const unitPrice = roundMoney(
+      hasUnitPrice && (!hasLineTotal || unitPriceMatches) ? rawUnitPrice : unitPriceFromTotal
+    );
+
+    const shelfLifeDays = Math.max(
+      1,
+      Math.round(
+        Number(rec.shelfLifeDays) || DEFAULT_SHELF_LIFE_DAYS[category] || fallback.shelfLifeDays
+      )
+    );
+
+    normalizedItems.push({
+      id: `ocr-${Date.now()}-${idx}`,
+      originalName,
+      englishName,
+      vietnameseName: rawVie,
+      quantity,
+      unit,
+      unitPrice,
+      lineTotal,
+      category,
+      location,
+      iconKey,
+      emoji:
+        typeof rec.emoji === 'string' && rec.emoji.trim()
+          ? rec.emoji.trim().slice(0, 8)
+          : fallback.emoji,
+      shelfLifeDays,
+    });
+  }
+
+  if (normalizedItems.length === 0) {
+    return { ok: false, code: 'EMPTY_ITEMS' };
+  }
+
+  const dateStr =
+    typeof parsed.purchaseDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.purchaseDate)
+      ? parsed.purchaseDate
+      : fallbackDate;
+
+  const rawTotal = Number(parsed.receiptTotal);
+  const itemsSum = roundMoney(normalizedItems.reduce((acc, i) => acc + i.lineTotal, 0));
+
+  return {
+    ok: true,
+    draft: {
+      storeName: String(parsed.storeName || '').trim().slice(0, 100),
+      purchaseDate: dateStr,
+      currency: normalizeCurrencyCode(parsed.currency),
+      receiptTotal: roundMoney(Number.isFinite(rawTotal) && rawTotal >= 0 ? rawTotal : itemsSum),
+      detectedLanguage: String(parsed.detectedLanguage || 'en').trim().toLowerCase().slice(0, 8),
+      items: normalizedItems,
+    },
+  };
+}
+
+/**
+ * Scales dimensions down to a total pixel budget (default 4 MP) and max side (4096 px)
+ * while preserving aspect ratio so long narrow receipts stay readable and safe for mobile canvas limits.
+ */
+// shortcut: fixed 4 MP cap, tune after scanning real Malaysian bills
+export function computeScaledDimensions(
+  width: number,
+  height: number,
+  maxPixels: number = 4_000_000,
+  maxSide: number = 4096
+): { width: number; height: number } {
+  const safeW = Math.max(1, Math.round(width));
+  const safeH = Math.max(1, Math.round(height));
+  const pixelScale = safeW * safeH > maxPixels ? Math.sqrt(maxPixels / (safeW * safeH)) : 1;
+  const sideScale = Math.max(safeW, safeH) > maxSide ? maxSide / Math.max(safeW, safeH) : 1;
+  const scale = Math.min(1, pixelScale, sideScale);
+  return {
+    width: Math.max(1, Math.round(safeW * scale)),
+    height: Math.max(1, Math.round(safeH * scale)),
+  };
 }
