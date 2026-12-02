@@ -3,10 +3,11 @@
 import React, { useState } from 'react';
 import { Check, Copy, Plus, RotateCcw, ShoppingBag, Trash2 } from 'lucide-react';
 import type { AutoShoppingEntry } from '@/lib/inventory-logic';
-import { CATEGORY_LABELS } from '@/lib/inventory-logic';
 import type { ManualShoppingItem } from '@/lib/types';
+import { getCategoryLabel, t, type Locale } from '@/lib/i18n';
 
 interface ShoppingListViewProps {
+  locale: Locale;
   autoEntries: AutoShoppingEntry[];
   manualItems: ManualShoppingItem[];
   onToggleAutoCheck: (itemId: string) => void;
@@ -17,6 +18,7 @@ interface ShoppingListViewProps {
 }
 
 export default function ShoppingListView({
+  locale,
   autoEntries,
   manualItems,
   onToggleAutoCheck,
@@ -26,16 +28,16 @@ export default function ShoppingListView({
   onDeleteManualItem,
 }: ShoppingListViewProps) {
   const [newName, setNewName] = useState('');
-  const [newQty, setNewQty] = useState('1 pack');
+  const [newQty, setNewQty] = useState(() => t(locale, 'shop.defaultQty'));
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    onAddManualItem(newName.trim(), newQty.trim() || '1 pcs');
+    onAddManualItem(newName.trim(), newQty.trim() || '1');
     setNewName('');
-    setNewQty('1 pack');
+    setNewQty(t(locale, 'shop.defaultQty'));
   };
 
   const handleCopy = async () => {
@@ -54,7 +56,7 @@ export default function ShoppingListView({
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      setCopyError('Could not copy to clipboard. Check browser clipboard permissions.');
+      setCopyError(t(locale, 'shop.copyError'));
     }
   };
 
@@ -67,11 +69,13 @@ export default function ShoppingListView({
       {/* Header Row */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Shopping List</h1>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            {t(locale, 'shop.title')}
+          </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Automatically built from empty and low-stock items ·{' '}
+            {t(locale, 'shop.subtitle')}{' '}
             <span className="font-mono tabular-nums font-medium text-slate-900">
-              {remainingToBuy} left to buy
+              {t(locale, 'shop.leftToBuy', { count: remainingToBuy })}
             </span>
           </p>
         </div>
@@ -83,7 +87,7 @@ export default function ShoppingListView({
             className="min-h-[42px] px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
           >
             {copied ? <Check className="w-4 h-4 text-teal-600" /> : <Copy className="w-4 h-4" />}
-            {copied ? 'Copied list' : 'Copy list'}
+            {copied ? t(locale, 'shop.copiedList') : t(locale, 'shop.copyList')}
           </button>
           {copyError && (
             <p role="alert" className="text-xs text-red-700 font-medium">
@@ -96,28 +100,28 @@ export default function ShoppingListView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Auto-Generated Restock List */}
         <section
-          aria-label="Auto-generated restock items"
+          aria-label={t(locale, 'shop.autoAria')}
           className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 overflow-hidden"
         >
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-slate-900">Running Low &amp; Empty</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Items below 20% or 1 unit remaining in your fridge or cabinet
-              </p>
+              <h2 className="text-base font-bold text-slate-900">
+                {t(locale, 'shop.autoTitle')}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">{t(locale, 'shop.autoSub')}</p>
             </div>
             <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
-              {autoEntries.length} items
+              {t(locale, 'common.itemsCount', { count: autoEntries.length })}
             </span>
           </div>
 
           {autoEntries.length === 0 ? (
             <div className="p-8 text-center">
               <ShoppingBag className="w-8 h-8 text-teal-600/60 mx-auto mb-2" />
-              <p className="text-sm font-semibold text-slate-900">Everything is well stocked</p>
-              <p className="text-xs text-slate-500 mt-1">
-                Items will appear here automatically as you log daily usage.
+              <p className="text-sm font-semibold text-slate-900">
+                {t(locale, 'shop.wellStocked')}
               </p>
+              <p className="text-xs text-slate-500 mt-1">{t(locale, 'shop.wellStockedSub')}</p>
             </div>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -134,7 +138,7 @@ export default function ShoppingListView({
                       id={`auto-shop-${entry.itemId}`}
                       checked={entry.checked}
                       onChange={() => onToggleAutoCheck(entry.itemId)}
-                      aria-label={`Mark ${entry.name} as in cart`}
+                      aria-label={t(locale, 'shop.markInCartAria', { name: entry.name })}
                       className="w-5 h-5 rounded border-slate-300 text-teal-700 focus:ring-teal-500 cursor-pointer shrink-0"
                     />
                     <div className="min-w-0">
@@ -148,10 +152,10 @@ export default function ShoppingListView({
                       </label>
                       <p className="text-xs text-slate-500 truncate">
                         {entry.reason === 'empty'
-                          ? 'Empty (0 left)'
-                          : `Low (${entry.remainingLabel} left)`}{' '}
-                        · Suggested {entry.suggestedQuantityLabel} ·{' '}
-                        {CATEGORY_LABELS[entry.category]}
+                          ? t(locale, 'shop.emptyLeft')
+                          : t(locale, 'shop.lowLeft', { qty: entry.remainingLabel })}{' '}
+                        · {t(locale, 'shop.suggested', { qty: entry.suggestedQuantityLabel })} ·{' '}
+                        {getCategoryLabel(entry.category, locale)}
                       </p>
                     </div>
                   </div>
@@ -159,11 +163,11 @@ export default function ShoppingListView({
                   <button
                     type="button"
                     onClick={() => onRestockItem(entry.itemId)}
-                    aria-label={`Restock ${entry.name} back to full`}
+                    aria-label={t(locale, 'shop.restockAria', { name: entry.name })}
                     className="min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-900 hover:bg-teal-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Restock
+                    {t(locale, 'shop.restock')}
                   </button>
                 </li>
               ))}
@@ -173,37 +177,40 @@ export default function ShoppingListView({
 
         {/* Manual Extras List */}
         <section
-          aria-label="Extra shopping items"
+          aria-label={t(locale, 'shop.extraAria')}
           className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 overflow-hidden"
         >
           <div className="px-5 py-4 border-b border-slate-100">
-            <h2 className="text-base font-bold text-slate-900">Extra Items to Buy</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Add one-off groceries not currently in your kitchen
-            </p>
+            <h2 className="text-base font-bold text-slate-900">
+              {t(locale, 'shop.extraTitle')}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">{t(locale, 'shop.extraSub')}</p>
           </div>
 
-          <form onSubmit={handleAdd} className="p-4 border-b border-slate-100 flex flex-col sm:flex-row gap-2">
+          <form
+            onSubmit={handleAdd}
+            className="p-4 border-b border-slate-100 flex flex-col sm:flex-row gap-2"
+          >
             <label htmlFor="manual-shop-name" className="sr-only">
-              Item name
+              {t(locale, 'shop.itemNameLabel')}
             </label>
             <input
               id="manual-shop-name"
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="e.g. Avocados, Paper Towels"
+              placeholder={t(locale, 'shop.itemNamePlaceholder')}
               className="flex-1 min-h-[40px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
             <label htmlFor="manual-shop-qty" className="sr-only">
-              Quantity
+              {t(locale, 'shop.qtyLabel')}
             </label>
             <input
               id="manual-shop-qty"
               type="text"
               value={newQty}
               onChange={(e) => setNewQty(e.target.value)}
-              placeholder="Qty"
+              placeholder={t(locale, 'shop.qtyPlaceholder')}
               className="w-full sm:w-24 min-h-[40px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
             <button
@@ -211,12 +218,12 @@ export default function ShoppingListView({
               className="min-h-[40px] px-4 py-2 text-sm font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              Add
+              {t(locale, 'common.add')}
             </button>
           </form>
 
           {manualItems.length === 0 ? (
-            <p className="p-6 text-xs text-slate-500 text-center">No extra items added yet.</p>
+            <p className="p-6 text-xs text-slate-500 text-center">{t(locale, 'shop.noExtras')}</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {manualItems.map((item) => (
@@ -230,7 +237,7 @@ export default function ShoppingListView({
                       id={`man-shop-${item.id}`}
                       checked={item.checked}
                       onChange={() => onToggleManualCheck(item.id)}
-                      aria-label={`Mark ${item.name} bought`}
+                      aria-label={t(locale, 'shop.markBoughtAria', { name: item.name })}
                       className="w-5 h-5 rounded border-slate-300 text-teal-700 focus:ring-teal-500 cursor-pointer shrink-0"
                     />
                     <div className="min-w-0">
@@ -248,7 +255,7 @@ export default function ShoppingListView({
                   <button
                     type="button"
                     onClick={() => onDeleteManualItem(item.id)}
-                    aria-label={`Remove ${item.name} from shopping list`}
+                    aria-label={t(locale, 'shop.removeManualAria', { name: item.name })}
                     className="min-w-[36px] min-h-[36px] rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />

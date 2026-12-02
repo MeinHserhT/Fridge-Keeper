@@ -7,12 +7,15 @@ import type { FoodCategory, InventoryItem, ShelfZone, StorageLocation } from '@/
 import {
   formatMoney,
   formatQuantityBadge,
+  getDisplayItemName,
   getItemAlertStatus,
 } from '@/lib/inventory-logic';
+import { t, type Locale } from '@/lib/i18n';
 import FoodIllustration from './FoodIllustration';
 import FeedbackPop, { type FeedbackPopData } from './FeedbackPop';
 
 interface VisualKitchenProps {
+  locale: Locale;
   items: InventoryItem[];
   todayIso: string;
   iconStyle: 'illustrated' | 'emoji';
@@ -27,6 +30,7 @@ interface VisualKitchenProps {
 }
 
 export default function VisualKitchen({
+  locale,
   items,
   todayIso,
   iconStyle,
@@ -42,6 +46,11 @@ export default function VisualKitchen({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverZone, setDragOverZone] = useState<string | null>(null);
   const [hoveredItem, setHoveredItem] = useState<InventoryItem | null>(null);
+
+  const badgeOpts = {
+    emptyLabel: t(locale, 'common.empty'),
+    packLabel: t(locale, 'common.packShort'),
+  };
 
   const byZone = (zone: ShelfZone) => items.filter((i) => i.shelfZone === zone);
 
@@ -81,9 +90,10 @@ export default function VisualKitchen({
     const alert = getItemAlertStatus(item, todayIso, shelfLifeOverrides);
     const isNew = newlyAddedIds.includes(item.id);
     const feedback = recentFeedback[item.id];
-    const badgeText = formatQuantityBadge(item.quantity, item.unit);
+    const displayName = getDisplayItemName(item, locale);
+    const badgeText = formatQuantityBadge(item.quantity, item.unit, badgeOpts);
     const isTranslated =
-      item.originalName.trim().toLowerCase() !== item.englishName.trim().toLowerCase();
+      item.originalName.trim().toLowerCase() !== displayName.trim().toLowerCase();
 
     return (
       <motion.div
@@ -107,9 +117,10 @@ export default function VisualKitchen({
           onMouseLeave={() => setHoveredItem((curr) => (curr?.id === item.id ? null : curr))}
           onFocus={() => setHoveredItem(item)}
           onBlur={() => setHoveredItem((curr) => (curr?.id === item.id ? null : curr))}
-          aria-label={`${item.englishName}, ${badgeText} remaining${
-            useTodayMode ? ', tap to log daily use' : ', open details'
-          }`}
+          aria-label={t(locale, useTodayMode ? 'vk.tileAriaUse' : 'vk.tileAriaDetail', {
+            name: displayName,
+            qty: badgeText,
+          })}
           className={`relative flex flex-col items-center justify-end rounded-xl transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 select-none ${
             compact ? 'w-[84px] min-h-[84px] px-1 pt-4 pb-1.5' : 'w-[96px] min-h-[96px] px-1.5 pt-4 pb-1.5'
           } ${
@@ -120,7 +131,7 @@ export default function VisualKitchen({
                 : 'hover:-translate-y-1 hover:bg-white/85 bg-white/50'
           } ${isNew ? 'ring-2 ring-teal-500 shadow-md bg-teal-50/80' : ''}`}
         >
-          {/* Quantity Badge (explicitly requested) */}
+          {/* Quantity Badge */}
           <span
             className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums leading-none border ${
               alert.isDepleted
@@ -138,8 +149,8 @@ export default function VisualKitchen({
             <span
               title={
                 alert.expiryStatus === 'expired'
-                  ? 'Past estimated shelf life'
-                  : `Est. ${alert.daysUntilExpiry}d left`
+                  ? t(locale, 'vk.pastShelfLifeTitle')
+                  : t(locale, 'vk.estDaysLeftTitle', { days: alert.daysUntilExpiry })
               }
               className={`absolute top-1 left-1 w-4 h-4 rounded-full flex items-center justify-center ${
                 alert.expiryStatus === 'expired'
@@ -165,7 +176,7 @@ export default function VisualKitchen({
 
           {/* Compact 2-line item name */}
           <span className="mt-1 w-full text-[10.5px] font-semibold text-slate-800 leading-tight line-clamp-2 text-center">
-            {item.englishName}
+            {displayName}
           </span>
         </button>
 
@@ -178,21 +189,25 @@ export default function VisualKitchen({
             role="tooltip"
             className="hidden lg:block pointer-events-none absolute z-40 bottom-full left-1/2 -translate-x-1/2 mb-2 w-56 rounded-xl bg-slate-900 text-white p-3 shadow-xl border border-slate-700 text-left"
           >
-            <p className="text-xs font-bold leading-snug">{item.englishName}</p>
+            <p className="text-xs font-bold leading-snug">{displayName}</p>
             {isTranslated && (
               <p className="text-[11px] text-slate-300 truncate">{item.originalName}</p>
             )}
             <div className="mt-2 pt-2 border-t border-slate-700/80 grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-slate-200">
-              <span>Left: {badgeText}</span>
+              <span>{t(locale, 'vk.tooltipLeft', { qty: badgeText })}</span>
               <span>{formatMoney(item.lineTotal, item.currency)}</span>
-              <span>Bought: {item.purchaseDate}</span>
-              <span>{alert.daysSincePurchase === 0 ? 'Today' : `${alert.daysSincePurchase}d ago`}</span>
+              <span>{t(locale, 'vk.tooltipBought', { date: item.purchaseDate })}</span>
+              <span>
+                {alert.daysSincePurchase === 0
+                  ? t(locale, 'common.today')
+                  : t(locale, 'common.daysAgo', { days: alert.daysSincePurchase })}
+              </span>
             </div>
             {!alert.isDepleted && alert.expiryStatus !== 'fresh' && (
               <p className="mt-1.5 text-[11px] font-medium text-amber-300">
                 {alert.expiryStatus === 'expired'
-                  ? `Past est. shelf life (${Math.abs(alert.daysUntilExpiry)}d)`
-                  : `Est. ${alert.daysUntilExpiry}d left`}
+                  ? t(locale, 'vk.tooltipExpired', { days: Math.abs(alert.daysUntilExpiry) })
+                  : t(locale, 'vk.estDaysLeftTitle', { days: alert.daysUntilExpiry })}
               </p>
             )}
           </div>
@@ -213,22 +228,24 @@ export default function VisualKitchen({
       {/* LEFT: ILLUSTRATED OPEN-DOOR FRIDGE (FREEZER + 3 SHELVES + CRISPER + DOOR SHELVES) */}
       {showFridge && (
         <section
-          aria-label="Virtual Fridge and Freezer"
+          aria-label={t(locale, 'vk.fridgeAria')}
           data-testid="visual-fridge"
           className={`${showCabinet ? 'lg:col-span-7' : 'lg:col-span-12'} flex flex-col`}
         >
           <div className="flex items-center justify-between mb-2.5 px-1">
             <div>
-              <h2 className="text-base font-bold text-slate-900">Fridge &amp; Freezer</h2>
+              <h2 className="text-base font-bold text-slate-900">{t(locale, 'vk.fridgeTitle')}</h2>
               <p className="text-xs text-slate-500">
-                {items.filter((i) => i.location === 'FRIDGE' || i.location === 'FREEZER').length}{' '}
-                items · Drag items onto any shelf to move
+                {t(locale, 'vk.fridgeSub', {
+                  count: items.filter((i) => i.location === 'FRIDGE' || i.location === 'FREEZER')
+                    .length,
+                })}
               </p>
             </div>
             {useTodayMode && (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800">
                 <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                Tap any item to log use
+                {t(locale, 'vk.tapToLog')}
               </span>
             )}
           </div>
@@ -243,21 +260,21 @@ export default function VisualKitchen({
                 onDragLeave={() => setDragOverZone(null)}
                 onDrop={(e) => handleDropZone(e, 'FREEZER', 'freezer')}
                 data-testid="zone-freezer"
-                className={`p-3.5 bg-gradient-to-b from-[#DCEFFE] to-[#EBF6FF] border-b-[4px] border-slate-800 transition-colors ${
-                  dragOverZone === 'freezer' ? 'ring-4 ring-inset ring-sky-500 bg-sky-100' : ''
+                className={`bg-gradient-to-b from-[#DCEFFE] to-[#EAF5FF] border-b-[3px] border-slate-800 p-3.5 transition-colors ${
+                  dragOverZone === 'freezer' ? 'ring-4 ring-inset ring-teal-500 bg-teal-50' : ''
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
                     <Snowflake className="w-3.5 h-3.5 text-sky-600" />
-                    Freezer
+                    {t(locale, 'vk.freezer')}
                   </span>
                   <span className="text-[11px] font-mono tabular-nums text-sky-700">-18°C</span>
                 </div>
                 <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-300/90">
                   {byZone('freezer').length > 0
                     ? byZone('freezer').map((item) => renderShelfTile(item))
-                    : renderEmptyShelfHint('Drop frozen food or ice cream here')}
+                    : renderEmptyShelfHint(t(locale, 'vk.freezerHint'))}
                 </div>
               </div>
 
@@ -267,7 +284,7 @@ export default function VisualKitchen({
                 <div className="flex items-center justify-between">
                   <div className="h-1.5 w-24 rounded-full bg-sky-200/90" aria-hidden="true" />
                   <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                    Fridge · 4°C
+                    {t(locale, 'vk.fridgeHeader')} · 4°C
                   </span>
                 </div>
 
@@ -282,12 +299,12 @@ export default function VisualKitchen({
                   }`}
                 >
                   <p className="text-[11px] font-semibold text-slate-500 mb-1">
-                    Top Shelf · Dairy &amp; Chilled
+                    {t(locale, 'vk.shelfTop')}
                   </p>
                   <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_0_rgba(14,165,233,0.12)]">
                     {byZone('fridge_top').length > 0
                       ? byZone('fridge_top').map((item) => renderShelfTile(item))
-                      : renderEmptyShelfHint('Milk, yogurt, cheese')}
+                      : renderEmptyShelfHint(t(locale, 'vk.shelfTopHint'))}
                   </div>
                 </div>
 
@@ -302,12 +319,12 @@ export default function VisualKitchen({
                   }`}
                 >
                   <p className="text-[11px] font-semibold text-slate-500 mb-1">
-                    Middle Shelf · Meat &amp; Seafood
+                    {t(locale, 'vk.shelfMid')}
                   </p>
                   <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_0_rgba(14,165,233,0.12)]">
                     {byZone('fridge_mid').length > 0
                       ? byZone('fridge_mid').map((item) => renderShelfTile(item))
-                      : renderEmptyShelfHint('Chicken, beef, fish')}
+                      : renderEmptyShelfHint(t(locale, 'vk.shelfMidHint'))}
                   </div>
                 </div>
 
@@ -323,7 +340,7 @@ export default function VisualKitchen({
                 >
                   <div className="flex items-center justify-between mb-1.5">
                     <p className="text-[11px] font-semibold text-emerald-900">
-                      Crisper Drawer · Fresh Veg &amp; Fruit
+                      {t(locale, 'vk.shelfCrisper')}
                     </p>
                     <div
                       className="w-10 h-1.5 rounded-full bg-emerald-300"
@@ -333,7 +350,7 @@ export default function VisualKitchen({
                   <div className="min-h-[96px] flex flex-wrap items-end gap-2">
                     {byZone('fridge_crisper').length > 0
                       ? byZone('fridge_crisper').map((item) => renderShelfTile(item))
-                      : renderEmptyShelfHint('Apples, greens, tomatoes')}
+                      : renderEmptyShelfHint(t(locale, 'vk.shelfCrisperHint'))}
                   </div>
                 </div>
               </div>
@@ -350,26 +367,30 @@ export default function VisualKitchen({
               }`}
             >
               <div className="flex items-center justify-between border-b border-slate-300/80 pb-2">
-                <span className="text-xs font-bold text-slate-700">Open Door</span>
-                <span className="text-[11px] text-slate-500">Eggs · Drinks</span>
+                <span className="text-xs font-bold text-slate-700">{t(locale, 'vk.openDoor')}</span>
+                <span className="text-[11px] text-slate-500">{t(locale, 'vk.doorSub')}</span>
               </div>
 
               {[
-                { label: 'Door Rack 1', list: doorRack1 },
-                { label: 'Door Rack 2', list: doorRack2 },
-                { label: 'Door Rack 3', list: doorRack3 },
+                { num: 1, list: doorRack1 },
+                { num: 2, list: doorRack2 },
+                { num: 3, list: doorRack3 },
               ].map((rack) => (
                 <div
-                  key={rack.label}
+                  key={rack.num}
                   className="flex-1 flex flex-col justify-end rounded-xl bg-white/65 border-2 border-sky-200/90 p-2 relative"
                 >
                   <span className="text-[10px] font-semibold text-slate-400 mb-1">
-                    {rack.label}
+                    {t(locale, 'vk.doorRack', { num: rack.num })}
                   </span>
                   <div className="min-h-[82px] flex flex-wrap items-end justify-center gap-1.5 pb-1 border-b-[4px] border-sky-300/70">
-                    {rack.list.length > 0
-                      ? rack.list.map((item) => renderShelfTile(item, true))
-                      : <span className="text-[11px] text-slate-400 italic py-4">Empty rack</span>}
+                    {rack.list.length > 0 ? (
+                      rack.list.map((item) => renderShelfTile(item, true))
+                    ) : (
+                      <span className="text-[11px] text-slate-400 italic py-4">
+                        {t(locale, 'vk.emptyRack')}
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
@@ -381,18 +402,24 @@ export default function VisualKitchen({
       {/* RIGHT: ILLUSTRATED WOODEN PANTRY CABINET (3 SHELVES) */}
       {showCabinet && (
         <section
-          aria-label="Wooden Pantry Cabinet"
+          aria-label={t(locale, 'vk.cabinetAria')}
           data-testid="visual-cabinet"
           className={`${showFridge ? 'lg:col-span-5' : 'lg:col-span-12'} flex flex-col`}
         >
           <div className="flex items-center justify-between mb-2.5 px-1">
             <div>
-              <h2 className="text-base font-bold text-slate-900">Wooden Pantry Cabinet</h2>
+              <h2 className="text-base font-bold text-slate-900">
+                {t(locale, 'vk.cabinetTitle')}
+              </h2>
               <p className="text-xs text-slate-500">
-                {items.filter((i) => i.location === 'CABINET').length} dry &amp; pantry items
+                {t(locale, 'vk.cabinetSub', {
+                  count: items.filter((i) => i.location === 'CABINET').length,
+                })}
               </p>
             </div>
-            <span className="text-xs text-amber-900/70 font-medium">Room Temp</span>
+            <span className="text-xs text-amber-900/70 font-medium">
+              {t(locale, 'vk.roomTemp')}
+            </span>
           </div>
 
           {/* Flat Cartoon Wooden Cupboard */}
@@ -410,12 +437,12 @@ export default function VisualKitchen({
                 }`}
               >
                 <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
-                  Shelf 1 · Rice, Bread &amp; Noodles
+                  {t(locale, 'vk.cabTop')}
                 </p>
                 <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
                   {byZone('cabinet_top').length > 0
                     ? byZone('cabinet_top').map((item) => renderShelfTile(item))
-                    : renderEmptyShelfHint('Drop rice, pasta, bread, instant noodles')}
+                    : renderEmptyShelfHint(t(locale, 'vk.cabTopHint'))}
                 </div>
               </div>
 
@@ -430,12 +457,12 @@ export default function VisualKitchen({
                 }`}
               >
                 <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
-                  Shelf 2 · Canned Goods, Oil &amp; Spices
+                  {t(locale, 'vk.cabMid')}
                 </p>
                 <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
                   {byZone('cabinet_mid').length > 0
                     ? byZone('cabinet_mid').map((item) => renderShelfTile(item))
-                    : renderEmptyShelfHint('Drop canned goods, cooking oil, spices')}
+                    : renderEmptyShelfHint(t(locale, 'vk.cabMidHint'))}
                 </div>
               </div>
 
@@ -450,12 +477,12 @@ export default function VisualKitchen({
                 }`}
               >
                 <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
-                  Shelf 3 · Snacks, Cereal &amp; Household
+                  {t(locale, 'vk.cabBottom')}
                 </p>
                 <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
                   {byZone('cabinet_bottom').length > 0
                     ? byZone('cabinet_bottom').map((item) => renderShelfTile(item))
-                    : renderEmptyShelfHint('Drop cereal, snacks, cleaning supplies')}
+                    : renderEmptyShelfHint(t(locale, 'vk.cabBottomHint'))}
                 </div>
               </div>
             </div>

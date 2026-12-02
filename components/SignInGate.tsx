@@ -2,9 +2,12 @@
 
 import React, { useState } from 'react';
 import { AlertTriangle, ExternalLink, Loader2, LogIn, LogOut, Refrigerator } from 'lucide-react';
+import { t, type Locale } from '@/lib/i18n';
 
 interface SignInGateProps {
   status: 'checking' | 'unauthenticated' | 'forbidden';
+  locale: Locale;
+  onChangeLocale: (locale: Locale) => void;
   deniedEmail?: string | null;
   authErrorCode?: string | null;
   onSignOut?: () => Promise<void>;
@@ -14,14 +17,18 @@ interface SignInGateProps {
  * Posts directly to NextAuth's server routes using a fetched CSRF token
  * so no next-auth client library is downloaded to the browser.
  */
-async function submitAuthPost(actionPath: string, callbackUrl: string): Promise<void> {
+async function submitAuthPost(
+  actionPath: string,
+  callbackUrl: string,
+  locale: Locale
+): Promise<void> {
   const res = await fetch('/api/auth/csrf', { cache: 'no-store' });
   if (!res.ok) {
-    throw new Error('Could not start sign-in. Please try again.');
+    throw new Error(t(locale, 'auth.errStartSignIn'));
   }
   const data = (await res.json()) as { csrfToken?: string };
   if (!data.csrfToken) {
-    throw new Error('Missing sign-in security token. Please try again.');
+    throw new Error(t(locale, 'auth.errMissingToken'));
   }
 
   const form = document.createElement('form');
@@ -44,16 +51,18 @@ async function submitAuthPost(actionPath: string, callbackUrl: string): Promise<
   form.submit();
 }
 
-export async function triggerGoogleSignIn(): Promise<void> {
-  await submitAuthPost('/api/auth/signin/google', '/');
+export async function triggerGoogleSignIn(locale: Locale = 'en'): Promise<void> {
+  await submitAuthPost('/api/auth/signin/google', '/', locale);
 }
 
-export async function triggerSignOut(): Promise<void> {
-  await submitAuthPost('/api/auth/signout', '/');
+export async function triggerSignOut(locale: Locale = 'en'): Promise<void> {
+  await submitAuthPost('/api/auth/signout', '/', locale);
 }
 
 export default function SignInGate({
   status,
+  locale,
+  onChangeLocale,
   deniedEmail,
   authErrorCode,
   onSignOut,
@@ -65,9 +74,9 @@ export default function SignInGate({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      await triggerGoogleSignIn();
+      await triggerGoogleSignIn(locale);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not start Google sign-in.');
+      setErrorMsg(err instanceof Error ? err.message : t(locale, 'auth.errStartSignIn'));
       setSubmitting(false);
     }
   };
@@ -79,10 +88,10 @@ export default function SignInGate({
       if (onSignOut) {
         await onSignOut();
       } else {
-        await triggerSignOut();
+        await triggerSignOut(locale);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not sign out.');
+      setErrorMsg(err instanceof Error ? err.message : t(locale, 'auth.errSignOut'));
       setSubmitting(false);
     }
   };
@@ -94,8 +103,38 @@ export default function SignInGate({
       <header className="bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
           <span className="text-lg font-extrabold tracking-tight text-slate-900 font-display">
-            FridgeKeeper
+            {t(locale, 'app.name')}
           </span>
+          <div
+            role="group"
+            aria-label={t(locale, 'settings.languageTitle')}
+            className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+          >
+            <button
+              type="button"
+              aria-pressed={locale === 'en'}
+              onClick={() => onChangeLocale('en')}
+              className={`min-h-[36px] px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                locale === 'en'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              aria-pressed={locale === 'vi'}
+              onClick={() => onChangeLocale('vi')}
+              className={`min-h-[36px] px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                locale === 'vi'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              VI
+            </button>
+          </div>
         </div>
       </header>
 
@@ -107,11 +146,9 @@ export default function SignInGate({
             </div>
             <div>
               <h1 className="text-xl font-extrabold text-slate-900 tracking-tight font-display">
-                FridgeKeeper
+                {t(locale, 'app.name')}
               </h1>
-              <p className="text-xs text-slate-600">
-                Shared household fridge and pantry tracker
-              </p>
+              <p className="text-xs text-slate-600">{t(locale, 'app.tagline')}</p>
             </div>
           </div>
 
@@ -121,7 +158,7 @@ export default function SignInGate({
               className="flex items-center gap-2.5 py-6 justify-center text-sm font-medium text-slate-600"
             >
               <Loader2 className="w-4 h-4 animate-spin text-teal-700" aria-hidden="true" />
-              <span>Checking sign-in status...</span>
+              <span>{t(locale, 'auth.checking')}</span>
             </div>
           ) : (
             <>
@@ -132,11 +169,11 @@ export default function SignInGate({
                 >
                   <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="space-y-1">
-                    <p className="font-semibold">Account not on the household allow-list</p>
+                    <p className="font-semibold">{t(locale, 'auth.deniedTitle')}</p>
                     <p>
                       {deniedEmail
-                        ? `${deniedEmail} is not allowed to open this kitchen. Ask the owner to add this Gmail address in Vercel settings.`
-                        : 'That Google account is not allowed to open this kitchen. Ask the owner to add your Gmail address in Vercel settings, or sign in with an approved account.'}
+                        ? t(locale, 'auth.deniedWithEmail', { email: deniedEmail })
+                        : t(locale, 'auth.deniedGeneric')}
                     </p>
                   </div>
                 </div>
@@ -148,7 +185,7 @@ export default function SignInGate({
                   className="rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-900 flex items-start gap-2.5"
                 >
                   <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>Sign-in could not be completed ({authErrorCode}). Please try again.</span>
+                  <span>{t(locale, 'auth.errorGeneric', { code: authErrorCode })}</span>
                 </div>
               )}
 
@@ -174,7 +211,7 @@ export default function SignInGate({
                     ) : (
                       <LogOut className="w-4 h-4" aria-hidden="true" />
                     )}
-                    Sign out and switch account
+                    {t(locale, 'auth.signOutSwitch')}
                   </button>
                 ) : (
                   <button
@@ -188,7 +225,7 @@ export default function SignInGate({
                     ) : (
                       <LogIn className="w-4 h-4" aria-hidden="true" />
                     )}
-                    Sign in with Google
+                    {t(locale, 'auth.signInGoogle')}
                   </button>
                 )}
               </div>
@@ -196,8 +233,11 @@ export default function SignInGate({
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 flex items-start gap-2">
                 <ExternalLink className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
-                  Open this page in <strong>Safari</strong> or <strong>Chrome</strong>. Google
-                  blocks sign-in inside built-in browsers of chat apps like Zalo or Messenger.
+                  {t(locale, 'auth.browserTipPrefix')}
+                  <strong>Safari</strong>
+                  {t(locale, 'auth.browserTipMiddle')}
+                  <strong>Chrome</strong>
+                  {t(locale, 'auth.browserTipSuffix')}
                 </span>
               </div>
             </>

@@ -4,8 +4,10 @@ import React, { useState } from 'react';
 import { BarChart3, Flame, PieChart, Receipt } from 'lucide-react';
 import type { SpendingInsights } from '@/lib/inventory-logic';
 import { formatMoney, formatQuantityBadge } from '@/lib/inventory-logic';
+import { getCategoryLabel, t, type Locale } from '@/lib/i18n';
 
 interface InsightsDashboardProps {
+  locale: Locale;
   insights: SpendingInsights;
   selectedCurrency: string | undefined;
   onSelectCurrency: (currency: string) => void;
@@ -14,6 +16,7 @@ interface InsightsDashboardProps {
 }
 
 export default function InsightsDashboard({
+  locale,
   insights,
   selectedCurrency,
   onSelectCurrency,
@@ -22,6 +25,10 @@ export default function InsightsDashboard({
 }: InsightsDashboardProps) {
   const [periodView, setPeriodView] = useState<'receipt' | 'week' | 'month'>('receipt');
   const [hoveredCat, setHoveredCat] = useState<string | null>(null);
+  const badgeOpts = {
+    emptyLabel: t(locale, 'common.empty'),
+    packLabel: t(locale, 'common.packShort'),
+  };
 
   const barData =
     periodView === 'receipt'
@@ -36,14 +43,14 @@ export default function InsightsDashboard({
         ? insights.weeklySeries.map((w) => ({
             key: w.label,
             label: w.label,
-            sublabel: 'Weekly total',
+            sublabel: t(locale, 'insights.weeklyTotal'),
             amount: w.amount,
             currency: insights.primaryCurrency,
           }))
         : insights.monthlySeries.map((m) => ({
             key: m.label,
             label: m.label,
-            sublabel: 'Monthly total',
+            sublabel: t(locale, 'insights.monthlyTotal'),
             amount: m.amount,
             currency: insights.primaryCurrency,
           }));
@@ -65,24 +72,31 @@ export default function InsightsDashboard({
     return acc;
   }, []);
 
+  const hoveredSlice = hoveredCat
+    ? insights.categoryBreakdown.find((c) => c.category === hoveredCat)
+    : undefined;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Spending &amp; Usage Insights
+            {t(locale, 'insights.title')}
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Grocery spend across {insights.receiptCount} {insights.primaryCurrency}{' '}
-            {insights.receiptCount === 1 ? 'receipt' : 'receipts'} · Updated automatically as you
-            scan and use items
+            {insights.receiptCount === 1
+              ? t(locale, 'insights.subtitleOne', { currency: insights.primaryCurrency })
+              : t(locale, 'insights.subtitleMany', {
+                  count: insights.receiptCount,
+                  currency: insights.primaryCurrency,
+                })}
           </p>
         </div>
 
         {insights.availableCurrencies.length > 1 && (
           <div
             role="group"
-            aria-label="Filter insights by currency"
+            aria-label={t(locale, 'insights.currencyFilterAria')}
             className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
           >
             {insights.availableCurrencies.map((curr) => {
@@ -109,35 +123,35 @@ export default function InsightsDashboard({
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-medium text-slate-500">Spent This Week</p>
+          <p className="text-xs font-medium text-slate-500">{t(locale, 'insights.kpiWeek')}</p>
           <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {formatMoney(insights.spentThisWeek, insights.primaryCurrency)}
           </p>
-          <p className="text-xs text-slate-500 mt-1">Last 7 days</p>
+          <p className="text-xs text-slate-500 mt-1">{t(locale, 'insights.kpiWeekSub')}</p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-medium text-slate-500">Spent This Month</p>
+          <p className="text-xs font-medium text-slate-500">{t(locale, 'insights.kpi30d')}</p>
           <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {formatMoney(insights.spentThisMonth, insights.primaryCurrency)}
           </p>
-          <p className="text-xs text-slate-500 mt-1">Last 30 days</p>
+          <p className="text-xs text-slate-500 mt-1">{t(locale, 'insights.kpi30dSub')}</p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-medium text-slate-500">Total Tracked Spend</p>
+          <p className="text-xs font-medium text-slate-500">{t(locale, 'insights.kpiTotal')}</p>
           <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {formatMoney(insights.totalSpentAllTime, insights.primaryCurrency)}
           </p>
           <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
-            {insights.receiptCount} receipts logged
+            {t(locale, 'insights.kpiReceipts', { count: insights.receiptCount })}
           </p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-medium text-slate-500">Kitchen Stock</p>
+          <p className="text-xs font-medium text-slate-500">{t(locale, 'insights.kpiStock')}</p>
           <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {activeItemCount}
           </p>
           <p className="text-xs text-slate-500 mt-1">
-            {lowOrExpiringCount} need attention soon
+            {t(locale, 'insights.kpiAttention', { count: lowOrExpiringCount })}
           </p>
         </div>
       </div>
@@ -146,24 +160,26 @@ export default function InsightsDashboard({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Spending Bar Chart (Per Receipt / Week / Month) */}
         <section
-          aria-label="Spending over time"
+          aria-label={t(locale, 'insights.spendingOverTimeAria')}
           className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-teal-700" />
-              <h2 className="text-base font-bold text-slate-900">Spending Breakdown</h2>
+              <h2 className="text-base font-bold text-slate-900">
+                {t(locale, 'insights.spendingBreakdown')}
+              </h2>
             </div>
             <div
               role="tablist"
-              aria-label="Spending timeframe"
+              aria-label={t(locale, 'insights.timeframeAria')}
               className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
             >
               {(
                 [
-                  { id: 'receipt', label: 'Per Receipt' },
-                  { id: 'week', label: 'Weekly' },
-                  { id: 'month', label: 'Monthly' },
+                  { id: 'receipt', label: t(locale, 'insights.perReceipt') },
+                  { id: 'week', label: t(locale, 'insights.weekly') },
+                  { id: 'month', label: t(locale, 'insights.monthly') },
                 ] as const
               ).map((tab) => (
                 <button
@@ -187,7 +203,7 @@ export default function InsightsDashboard({
           {barData.length === 0 ? (
             <div className="py-16 text-center text-sm text-slate-500">
               <Receipt className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-              Scan your first receipt to chart grocery spending.
+              {t(locale, 'insights.emptyChart')}
             </div>
           ) : (
             <div className="flex items-end justify-between gap-2 sm:gap-3 h-56 pt-6 pb-2 border-b border-slate-100">
@@ -199,7 +215,7 @@ export default function InsightsDashboard({
                     className="flex-1 flex flex-col items-center justify-end h-full min-w-0 group"
                   >
                     <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-700 mb-1.5 truncate max-w-full">
-                      {bar.amount > 0 ? formatMoney(bar.amount, bar.currency) : '—'}
+                      {bar.amount > 0 ? formatMoney(bar.amount, bar.currency) : '-'}
                     </span>
                     <div className="w-full max-w-[52px] flex-1 flex items-end">
                       <div
@@ -220,17 +236,19 @@ export default function InsightsDashboard({
 
         {/* Spending by Category Pie/Donut Chart */}
         <section
-          aria-label="Spending by category"
+          aria-label={t(locale, 'insights.byCategoryAria')}
           className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 flex flex-col"
         >
           <div className="flex items-center gap-2 mb-4">
             <PieChart className="w-4 h-4 text-teal-700" />
-            <h2 className="text-base font-bold text-slate-900">Spending by Category</h2>
+            <h2 className="text-base font-bold text-slate-900">
+              {t(locale, 'insights.byCategoryTitle')}
+            </h2>
           </div>
 
           {insights.categoryBreakdown.length === 0 ? (
             <div className="flex-1 flex items-center justify-center py-12 text-sm text-slate-500">
-              No category spending data yet.
+              {t(locale, 'insights.noCategoryData')}
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-5 flex-1">
@@ -239,7 +257,7 @@ export default function InsightsDashboard({
                   viewBox="0 0 160 160"
                   className="w-full h-full -rotate-90"
                   role="img"
-                  aria-label="Pie chart of grocery spending by category"
+                  aria-label={t(locale, 'insights.pieAria')}
                 >
                   <circle
                     cx="80"
@@ -271,17 +289,13 @@ export default function InsightsDashboard({
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
                   <span className="text-[11px] text-slate-500 truncate max-w-full">
-                    {hoveredCat
-                      ? insights.categoryBreakdown.find((c) => c.category === hoveredCat)?.label
-                      : 'Total'}
+                    {hoveredSlice
+                      ? getCategoryLabel(hoveredSlice.category, locale)
+                      : t(locale, 'insights.totalLabel')}
                   </span>
                   <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
-                    {hoveredCat
-                      ? formatMoney(
-                          insights.categoryBreakdown.find((c) => c.category === hoveredCat)
-                            ?.amount ?? 0,
-                          insights.primaryCurrency
-                        )
+                    {hoveredSlice
+                      ? formatMoney(hoveredSlice.amount, insights.primaryCurrency)
                       : formatMoney(totalCatAmount, insights.primaryCurrency)}
                   </span>
                 </div>
@@ -303,7 +317,9 @@ export default function InsightsDashboard({
                         style={{ backgroundColor: slice.color }}
                         aria-hidden="true"
                       />
-                      <span className="font-medium text-slate-800 truncate">{slice.label}</span>
+                      <span className="font-medium text-slate-800 truncate">
+                        {getCategoryLabel(slice.category, locale)}
+                      </span>
                     </span>
                     <span className="font-mono tabular-nums text-slate-600 shrink-0">
                       {formatMoney(slice.amount, insights.primaryCurrency)} · {slice.percentage}%
@@ -318,23 +334,22 @@ export default function InsightsDashboard({
 
       {/* Most-Used Items & Consumption Rate */}
       <section
-        aria-label="Most used items and usage velocity"
+        aria-label={t(locale, 'insights.topUsedAria')}
         className="bg-white rounded-2xl border border-slate-200 p-5"
       >
         <div className="flex items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
             <Flame className="w-4 h-4 text-amber-600" />
             <h2 className="text-base font-bold text-slate-900">
-              Most-Used Items &amp; Usage Velocity
+              {t(locale, 'insights.topUsedTitle')}
             </h2>
           </div>
-          <span className="text-xs text-slate-500">Calculated from your daily usage logs</span>
+          <span className="text-xs text-slate-500">{t(locale, 'insights.topUsedSub')}</span>
         </div>
 
         {insights.topUsedItems.length === 0 ? (
           <p className="text-sm text-slate-500 py-6 text-center">
-            Use the +/- controls or &ldquo;Use Today&rdquo; mode on your kitchen shelves to track
-            how fast you go through groceries.
+            {t(locale, 'insights.topUsedEmpty')}
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -350,8 +365,14 @@ export default function InsightsDashboard({
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 font-mono tabular-nums">
-                  {formatQuantityBadge(u.totalUsed, u.unit)} used total · {u.usageCount}{' '}
-                  {u.usageCount === 1 ? 'log' : 'logs'}
+                  {u.usageCount === 1
+                    ? t(locale, 'insights.usedTotalOne', {
+                        amount: formatQuantityBadge(u.totalUsed, u.unit, badgeOpts),
+                      })
+                    : t(locale, 'insights.usedTotalMany', {
+                        amount: formatQuantityBadge(u.totalUsed, u.unit, badgeOpts),
+                        count: u.usageCount,
+                      })}
                 </p>
               </div>
             ))}

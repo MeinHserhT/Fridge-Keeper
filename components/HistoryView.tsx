@@ -1,11 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Clock, Receipt, Trash2, Undo2 } from 'lucide-react';
-import type { ReceiptRecord, UsageLogEntry } from '@/lib/types';
-import { formatMoney, formatQuantityBadge, LANGUAGE_LABELS } from '@/lib/inventory-logic';
+import type { InventoryItem, ReceiptRecord, UsageLogEntry } from '@/lib/types';
+import {
+  formatMoney,
+  formatQuantityBadge,
+  getDisplayItemName,
+} from '@/lib/inventory-logic';
+import { getLanguageLabel, getLocationLabel, t, type Locale } from '@/lib/i18n';
 
 interface HistoryViewProps {
+  locale: Locale;
+  items: InventoryItem[];
   usageLog: UsageLogEntry[];
   receipts: ReceiptRecord[];
   onUndoUsage: (entryId: string) => void;
@@ -13,6 +20,8 @@ interface HistoryViewProps {
 }
 
 export default function HistoryView({
+  locale,
+  items,
   usageLog,
   receipts,
   onUndoUsage,
@@ -23,87 +32,103 @@ export default function HistoryView({
   );
   const [confirmDeleteReceiptId, setConfirmDeleteReceiptId] = useState<string | null>(null);
 
+  const itemById = useMemo(() => {
+    const map = new Map<string, InventoryItem>();
+    for (const item of items) map.set(item.id, item);
+    return map;
+  }, [items]);
+
+  const badgeOpts = {
+    emptyLabel: t(locale, 'common.empty'),
+    packLabel: t(locale, 'common.packShort'),
+  };
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-          Usage Log &amp; Receipt History
+          {t(locale, 'history.title')}
         </h1>
-        <p className="text-sm text-slate-600 mt-1">
-          Every daily consumption entry and uploaded grocery bill stored locally in your browser
-        </p>
+        <p className="text-sm text-slate-600 mt-1">{t(locale, 'history.subtitle')}</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Daily Usage History Log */}
         <section
-          aria-label="Daily usage log"
+          aria-label={t(locale, 'history.usageAria')}
           className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 overflow-hidden"
         >
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-teal-700" />
-              <h2 className="text-base font-bold text-slate-900">Daily Usage Log</h2>
+              <h2 className="text-base font-bold text-slate-900">
+                {t(locale, 'history.usageTitle')}
+              </h2>
             </div>
             <span className="text-xs font-mono tabular-nums text-slate-500">
-              {usageLog.length} entries
+              {t(locale, 'history.entriesCount', { count: usageLog.length })}
             </span>
           </div>
 
           {usageLog.length === 0 ? (
             <p className="p-8 text-sm text-slate-500 text-center">
-              No usage logged yet. Tap any item in &ldquo;Use Today&rdquo; mode or use the +/-
-              buttons to start logging.
+              {t(locale, 'history.usageEmpty')}
             </p>
           ) : (
             <ul className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
-              {usageLog.map((entry) => (
-                <li
-                  key={entry.id}
-                  className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/60"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 truncate">
-                      {entry.itemName}
-                    </p>
-                    <p className="text-xs text-slate-500 font-mono tabular-nums">
-                      Used {formatQuantityBadge(entry.amountUsed, entry.unit)} · {entry.date}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onUndoUsage(entry.id)}
-                    aria-label={`Undo usage of ${entry.itemName}`}
-                    className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg inline-flex items-center gap-1 transition-colors shrink-0"
+              {usageLog.map((entry) => {
+                const matched = entry.itemId ? itemById.get(entry.itemId) : undefined;
+                const displayName = matched ? getDisplayItemName(matched, locale) : entry.itemName;
+                return (
+                  <li
+                    key={entry.id}
+                    className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/60"
                   >
-                    <Undo2 className="w-3.5 h-3.5" />
-                    Undo
-                  </button>
-                </li>
-              ))}
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate">{displayName}</p>
+                      <p className="text-xs text-slate-500 font-mono tabular-nums">
+                        {t(locale, 'history.usedLine', {
+                          amount: formatQuantityBadge(entry.amountUsed, entry.unit, badgeOpts),
+                          date: entry.date,
+                        })}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onUndoUsage(entry.id)}
+                      aria-label={t(locale, 'history.undoAria', { name: displayName })}
+                      className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg inline-flex items-center gap-1 transition-colors shrink-0"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      {t(locale, 'common.undo')}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
 
         {/* Past Receipts Archive */}
         <section
-          aria-label="Past grocery receipts"
+          aria-label={t(locale, 'history.receiptsAria')}
           className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 overflow-hidden"
         >
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Receipt className="w-4 h-4 text-teal-700" />
-              <h2 className="text-base font-bold text-slate-900">Uploaded Receipts</h2>
+              <h2 className="text-base font-bold text-slate-900">
+                {t(locale, 'history.receiptsTitle')}
+              </h2>
             </div>
             <span className="text-xs font-mono tabular-nums text-slate-500">
-              {receipts.length} bills
+              {t(locale, 'history.billsCount', { count: receipts.length })}
             </span>
           </div>
 
           {receipts.length === 0 ? (
             <p className="p-8 text-sm text-slate-500 text-center">
-              No receipts uploaded yet. Click &ldquo;Scan Receipt&rdquo; to add your first grocery
-              bill.
+              {t(locale, 'history.receiptsEmpty')}
             </p>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -124,9 +149,9 @@ export default function HistoryView({
                           {receipt.storeName}
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-                          {receipt.purchaseDate} · {receipt.itemCount} items ·{' '}
-                          {LANGUAGE_LABELS[receipt.detectedLanguage] ??
-                            receipt.detectedLanguage.toUpperCase()}
+                          {receipt.purchaseDate} ·{' '}
+                          {t(locale, 'common.itemsCount', { count: receipt.itemCount })} ·{' '}
+                          {getLanguageLabel(receipt.detectedLanguage, locale)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -144,34 +169,37 @@ export default function HistoryView({
                     {isOpen && (
                       <div className="px-5 pb-4 pt-1 bg-slate-50/70 border-t border-slate-100">
                         <ul className="divide-y divide-slate-200/70 text-xs">
-                          {receipt.items.map((line, i) => (
-                            <li
-                              key={`${receipt.id}-l-${i}`}
-                              className="py-2 flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <span className="font-medium text-slate-900">
-                                  {line.englishName}
+                          {receipt.items.map((line, i) => {
+                            const lineDisplay = getDisplayItemName(line, locale);
+                            return (
+                              <li
+                                key={`${receipt.id}-l-${i}`}
+                                className="py-2 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-medium text-slate-900">{lineDisplay}</span>
+                                  {line.originalName.trim().toLowerCase() !==
+                                    lineDisplay.trim().toLowerCase() && (
+                                    <span className="text-slate-500"> ({line.originalName})</span>
+                                  )}
+                                  <span className="text-slate-500">
+                                    {' '}
+                                    · {line.quantity} {line.unit} ·{' '}
+                                    {getLocationLabel(line.location, locale)}
+                                  </span>
+                                </div>
+                                <span className="font-mono tabular-nums font-semibold text-slate-800 shrink-0">
+                                  {formatMoney(line.lineTotal, receipt.currency)}
                                 </span>
-                                {line.originalName !== line.englishName && (
-                                  <span className="text-slate-500"> ({line.originalName})</span>
-                                )}
-                                <span className="text-slate-400">
-                                  {' '}
-                                  · {line.quantity} {line.unit} · {line.location}
-                                </span>
-                              </div>
-                              <span className="font-mono tabular-nums font-semibold text-slate-800 shrink-0">
-                                {formatMoney(line.lineTotal, receipt.currency)}
-                              </span>
-                            </li>
-                          ))}
+                              </li>
+                            );
+                          })}
                         </ul>
                         <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
                           {confirmDeleteReceiptId === receipt.id ? (
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-xs text-red-700 font-medium">
-                                Delete this receipt from history? Items on shelves stay unchanged.
+                                {t(locale, 'history.deleteReceiptConfirm')}
                               </span>
                               <button
                                 type="button"
@@ -182,14 +210,14 @@ export default function HistoryView({
                                 }}
                                 className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
                               >
-                                Confirm delete
+                                {t(locale, 'history.confirmDelete')}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteReceiptId(null)}
                                 className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
                               >
-                                Cancel
+                                {t(locale, 'common.cancel')}
                               </button>
                             </div>
                           ) : (
@@ -199,7 +227,7 @@ export default function HistoryView({
                               className="min-h-[36px] px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 transition-colors"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                              Delete receipt
+                              {t(locale, 'history.deleteReceipt')}
                             </button>
                           )}
                         </div>
