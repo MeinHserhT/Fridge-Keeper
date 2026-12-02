@@ -52,7 +52,18 @@ Các bước dưới đây dành cho chủ sở hữu dự án khi triển khai 
 
 ### Bước 5. Điền biến môi trường trên Vercel (Production)
 
-Vào **Settings -> Environment Variables** (môi trường **Production**), thêm các biến tương ứng với tệp `.env.example`, sau đó vào **Deployments -> Redeploy**.
+Vào **Settings -> Environment Variables** (môi trường **Production**), thêm các biến sau:
+
+| Tên biến | Giá trị | Nguồn |
+|---|---|---|
+| `GEMINI_API_KEY` | Khóa Gemini | Bước 1 |
+| `GOOGLE_CLIENT_ID` | Client ID | Bước 4.6 |
+| `GOOGLE_CLIENT_SECRET` | Client secret | Bước 4.6 |
+| `NEXTAUTH_SECRET` | Chuỗi ngẫu nhiên từ 32 ký tự | `openssl rand -base64 32` |
+| `NEXTAUTH_URL` | `DIA_CHI` | Bước 2.3 |
+| `ALLOWED_EMAILS` | Danh sách Gmail được phép, ngăn cách bởi dấu phẩy | Chủ tủ chọn |
+
+Sau khi lưu, vào **Deployments -> Redeploy**.
 
 > **Lưu ý về trình duyệt trong ứng dụng chat:** Google có thể chặn đăng nhập nếu mở đường dẫn trực tiếp trong trình duyệt nhúng của Zalo hoặc Messenger. Hãy chia sẻ đường dẫn kèm lời nhắc mở bằng Safari hoặc Chrome.
 

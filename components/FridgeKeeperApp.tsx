@@ -45,8 +45,20 @@ import ShoppingListView from './ShoppingListView';
 import InsightsDashboard from './InsightsDashboard';
 import HistoryView from './HistoryView';
 import SettingsModal from './SettingsModal';
+import SignInGate, { triggerSignOut } from './SignInGate';
+
+interface AuthState {
+  status: 'checking' | 'authenticated' | 'unauthenticated' | 'forbidden';
+  user: { email: string; name: string } | null;
+  deniedEmail?: string | null;
+  authErrorCode?: string | null;
+}
 
 export default function FridgeKeeperApp() {
+  const [auth, setAuth] = useState<AuthState>({
+    status: 'checking',
+    user: null,
+  });
   const [state, setState] = useState<FridgeKeeperState>(() => createEmptyState());
   const [hydrated, setHydrated] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
@@ -70,6 +82,46 @@ export default function FridgeKeeperApp() {
   const [todayIso, setTodayIso] = useState<string>(() => getTodayIso());
 
   useEffect(() => {
+    let active = true;
+    const urlError = new URLSearchParams(window.location.search).get('error');
+
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          authenticated?: boolean;
+          user?: { email: string; name: string };
+          reason?: string;
+          email?: string;
+        };
+        if (!active) return;
+        if (res.ok && data.authenticated && data.user) {
+          setAuth({ status: 'authenticated', user: data.user });
+          return;
+        }
+        if (res.status === 403 || data.reason === 'forbidden') {
+          setAuth({
+            status: 'forbidden',
+            user: null,
+            deniedEmail: data.email ?? null,
+            authErrorCode: urlError,
+          });
+          return;
+        }
+        setAuth({
+          status: 'unauthenticated',
+          user: null,
+          authErrorCode: urlError,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuth({
+          status: 'unauthenticated',
+          user: null,
+          authErrorCode: urlError,
+        });
+      });
+
     const timer = window.setTimeout(() => {
       const loaded = loadFridgeKeeperState();
       lastLoadedRef.current = loaded.state;
@@ -81,7 +133,10 @@ export default function FridgeKeeperApp() {
       }
       setHydrated(true);
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -357,6 +412,17 @@ export default function FridgeKeeperApp() {
   const shoppingBadgeCount =
     autoShoppingEntries.filter((e) => !e.checked).length +
     state.manualShoppingList.filter((m) => !m.checked).length;
+
+  if (auth.status !== 'authenticated') {
+    return (
+      <SignInGate
+        status={auth.status}
+        deniedEmail={auth.deniedEmail}
+        authErrorCode={auth.authErrorCode}
+        onSignOut={triggerSignOut}
+      />
+    );
+  }
 
   if (!hydrated) {
     return (
@@ -775,12 +841,21 @@ export default function FridgeKeeperApp() {
           defaultCurrency={state.settings.defaultCurrency}
           onClose={() => setScannerOpen(false)}
           onConfirmReceipt={handleConfirmReceipt}
+          onAuthRequired={(code) =>
+            setAuth({
+              status: code === 403 ? 'forbidden' : 'unauthenticated',
+              user: null,
+              deniedEmail: auth.user?.email ?? null,
+            })
+          }
         />
       )}
 
       {settingsOpen && (
         <SettingsModal
           state={state}
+          userEmail={auth.user?.email ?? null}
+          onSignOut={triggerSignOut}
           onClose={() => setSettingsOpen(false)}
           onUpdateSettings={handleUpdateSettings}
           onImportState={(nextState) => setState(nextState)}

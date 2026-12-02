@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Type } from '@google/genai';
+import { requireAllowedUser } from '@/lib/auth';
 import { getGeminiServerClient } from '@/lib/gemini-server';
 import {
   classifyItemHeuristic,
@@ -39,6 +40,11 @@ const VALID_ICON_KEYS: FoodIconKey[] = [
 ];
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAllowedUser();
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   try {
     const body = (await req.json()) as {
       imageBase64?: unknown;

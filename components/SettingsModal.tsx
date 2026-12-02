@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  LogOut,
   Trash2,
   Upload,
   X,
@@ -22,6 +23,8 @@ import {
 
 interface SettingsModalProps {
   state: FridgeKeeperState;
+  userEmail?: string | null;
+  onSignOut?: () => Promise<void>;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onImportState: (nextState: FridgeKeeperState) => void;
@@ -41,6 +44,8 @@ const KEY_SHELF_LIFE_CATEGORIES: FoodCategory[] = [
 
 export default function SettingsModal({
   state,
+  userEmail,
+  onSignOut,
   onClose,
   onUpdateSettings,
   onImportState,
@@ -50,6 +55,7 @@ export default function SettingsModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [pendingJsonImport, setPendingJsonImport] = useState<FridgeKeeperState | null>(null);
   const [shelfDrafts, setShelfDrafts] = useState<Partial<Record<FoodCategory, string>>>(() => {
     const initial: Partial<Record<FoodCategory, string>> = {};
@@ -190,6 +196,34 @@ export default function SettingsModal({
                 <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
               )}
               <span>{statusMsg.text}</span>
+            </div>
+          )}
+
+          {userEmail && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-500">Signed in as</p>
+                <p className="text-sm font-semibold text-slate-900 truncate">{userEmail}</p>
+              </div>
+              {onSignOut && (
+                <button
+                  type="button"
+                  disabled={signingOut}
+                  onClick={async () => {
+                    setSigningOut(true);
+                    try {
+                      await onSignOut();
+                    } catch {
+                      setStatusMsg({ type: 'err', text: 'Could not sign out. Please try again.' });
+                      setSigningOut(false);
+                    }
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  {signingOut ? 'Signing out...' : 'Sign out'}
+                </button>
+              )}
             </div>
           )}
 
