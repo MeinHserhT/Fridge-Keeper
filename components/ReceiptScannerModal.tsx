@@ -38,6 +38,7 @@ import {
   VALID_UNITS,
 } from '@/lib/inventory-logic';
 import { getCategoryLabel, getLanguageLabel, t, type Locale } from '@/lib/i18n';
+import Modal from './Modal';
 
 interface ReceiptScannerModalProps {
   locale: Locale;
@@ -463,209 +464,203 @@ export default function ReceiptScannerModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-2 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="scanner-modal-title"
-    >
-      <div className="w-full max-w-5xl bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col max-h-[94vh] overflow-hidden">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-200">
-          <div>
-            <h2 id="scanner-modal-title" className="text-lg font-bold text-slate-900">
-              {step === 'upload' ? t(locale, 'scan.titleUpload') : t(locale, 'scan.titleReview')}
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {step === 'upload' ? t(locale, 'scan.subUpload') : t(locale, 'scan.subReview')}
-            </p>
+    <Modal ariaLabelledBy="scanner-modal-title" onClose={handleClose} maxWidthClass="max-w-5xl">
+      {/* Modal Header */}
+      <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-200">
+        <div>
+          <h2 id="scanner-modal-title" className="text-lg font-bold text-slate-900">
+            {step === 'upload' ? t(locale, 'scan.titleUpload') : t(locale, 'scan.titleReview')}
+          </h2>
+          <p className="text-xs text-slate-600 mt-0.5">
+            {step === 'upload' ? t(locale, 'scan.subUpload') : t(locale, 'scan.subReview')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label={t(locale, 'scan.closeAria')}
+          className="min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Step Indicator */}
+      <div className="flex items-center gap-3 px-5 py-1.5 bg-slate-50 border-b border-slate-200 text-xs font-medium overflow-x-auto">
+        <button
+          type="button"
+          disabled={isScanning}
+          onClick={() => setStep('upload')}
+          className={`min-h-[44px] px-1 whitespace-nowrap disabled:opacity-50 ${
+            step === 'upload' ? 'text-teal-800 font-bold' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          {t(locale, 'scan.step1')}
+        </button>
+        <span className="text-slate-600" aria-hidden="true">
+          /
+        </span>
+        <button
+          type="button"
+          disabled={!canOpenReview || isScanning}
+          onClick={() => {
+            if (canOpenReview) setStep('review');
+          }}
+          className={`min-h-[44px] px-1 whitespace-nowrap disabled:opacity-50 ${
+            step === 'review'
+              ? 'text-teal-800 font-bold'
+              : canOpenReview
+                ? 'text-slate-600 hover:text-slate-900'
+                : 'text-slate-600'
+          }`}
+        >
+          {t(locale, 'scan.step2')}
+        </button>
+      </div>
+
+      {/* Content Body */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+        {scanError && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800"
+          >
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <div className="flex-1">{scanError}</div>
           </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label={t(locale, 'scan.closeAria')}
-            className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        )}
 
-        {/* Step Indicator */}
-        <div className="flex items-center gap-3 px-5 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-medium overflow-x-auto">
-          <button
-            type="button"
-            disabled={isScanning}
-            onClick={() => setStep('upload')}
-            className={`whitespace-nowrap disabled:opacity-50 ${
-              step === 'upload' ? 'text-teal-800 font-bold' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t(locale, 'scan.step1')}
-          </button>
-          <span className="text-slate-400" aria-hidden="true">
-            /
-          </span>
-          <button
-            type="button"
-            disabled={!canOpenReview || isScanning}
-            onClick={() => {
-              if (canOpenReview) setStep('review');
-            }}
-            className={`whitespace-nowrap disabled:opacity-50 ${
-              step === 'review'
-                ? 'text-teal-800 font-bold'
-                : canOpenReview
-                  ? 'text-slate-600 hover:text-slate-900'
-                  : 'text-slate-400'
-            }`}
-          >
-            {t(locale, 'scan.step2')}
-          </button>
-        </div>
+        {step === 'upload' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left: Dropzone + Camera + Manual Entry */}
+            <div className="lg:col-span-5 flex flex-col gap-4">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!isScanning) setIsDraggingFile(true);
+                }}
+                onDragLeave={() => setIsDraggingFile(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingFile(false);
+                  if (!isScanning) handleFileSelected(e.dataTransfer.files?.[0]);
+                }}
+                className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
+                  isDraggingFile
+                    ? 'border-teal-600 bg-teal-50/70'
+                    : 'border-slate-300 bg-slate-50/60 hover:border-slate-400'
+                }`}
+              >
+                <Upload className="w-8 h-8 text-teal-700 mx-auto mb-2.5" aria-hidden="true" />
+                <p className="text-sm font-semibold text-slate-900">
+                  {t(locale, 'scan.dropzoneTitle')}
+                </p>
+                <p className="text-xs text-slate-600 mt-1">{t(locale, 'scan.dropzoneSub')}</p>
 
-        {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-          {scanError && (
-            <div
-              role="alert"
-              className="mb-4 flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800"
-            >
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              <div className="flex-1">{scanError}</div>
-            </div>
-          )}
-
-          {step === 'upload' ? (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left: Dropzone + Camera + Manual Entry */}
-              <div className="lg:col-span-5 flex flex-col gap-4">
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (!isScanning) setIsDraggingFile(true);
-                  }}
-                  onDragLeave={() => setIsDraggingFile(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDraggingFile(false);
-                    if (!isScanning) handleFileSelected(e.dataTransfer.files?.[0]);
-                  }}
-                  className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
-                    isDraggingFile
-                      ? 'border-teal-600 bg-teal-50/70'
-                      : 'border-slate-300 bg-slate-50/60 hover:border-slate-400'
-                  }`}
-                >
-                  <Upload className="w-8 h-8 text-teal-700 mx-auto mb-2.5" />
-                  <p className="text-sm font-semibold text-slate-900">
-                    {t(locale, 'scan.dropzoneTitle')}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">{t(locale, 'scan.dropzoneSub')}</p>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                    <button
-                      type="button"
-                      disabled={isScanning}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <Upload className="w-4 h-4" />
-                      {t(locale, 'scan.uploadPhoto')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isScanning}
-                      onClick={() => cameraInputRef.current?.click()}
-                      className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <Camera className="w-4 h-4" />
-                      {t(locale, 'scan.takePhoto')}
-                    </button>
-                  </div>
-
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*,.heic,.heif"
-                    className="hidden"
-                    onChange={(e) => {
-                      handleFileSelected(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
-                  <input
-                    ref={cameraInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => {
-                      handleFileSelected(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isScanning}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Upload className="w-4 h-4" aria-hidden="true" />
+                    {t(locale, 'scan.uploadPhoto')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isScanning}
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Camera className="w-4 h-4" aria-hidden="true" />
+                    {t(locale, 'scan.takePhoto')}
+                  </button>
                 </div>
 
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5">
-                  <p className="font-semibold text-slate-800">
-                    {t(locale, 'scan.sortingRulesTitle')}
-                  </p>
-                  <p>{t(locale, 'scan.sortingRulesBody')}</p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={isScanning}
-                  onClick={handleManualEntryStart}
-                  className="text-xs font-semibold text-teal-800 hover:text-teal-950 disabled:opacity-45 underline underline-offset-2 text-left pt-1"
-                >
-                  {t(locale, 'scan.manualEntryLink')}
-                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,.heic,.heif"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFileSelected(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFileSelected(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
               </div>
 
-              {/* Right: Image Preview with Real Rotate & Crop Controls */}
-              <div className="lg:col-span-7 flex flex-col rounded-2xl border border-slate-200 bg-slate-50/80 overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white border-b border-slate-200">
-                  <span className="text-xs font-semibold text-slate-700 truncate max-w-[200px]">
-                    {imageFileName || t(locale, 'scan.previewPlaceholder')}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
-                      onClick={() => handleRotate(-90)}
-                      aria-label={t(locale, 'scan.rotateLeftAria')}
-                      className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      {t(locale, 'scan.rotateLeft')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
-                      onClick={() => handleRotate(90)}
-                      aria-label={t(locale, 'scan.rotateRightAria')}
-                      className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
-                      {t(locale, 'scan.rotateRight')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!imageDataUrl || isScanning || !canTransformImage}
-                      onClick={() => setShowCropControls((v) => !v)}
-                      aria-expanded={showCropControls}
-                      className={`min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center gap-1 disabled:opacity-40 transition-colors ${
-                        showCropControls
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
-                      }`}
-                    >
-                      <Crop className="w-3.5 h-3.5" />
-                      {t(locale, 'scan.crop')}
-                    </button>
-                  </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5">
+                <p className="font-semibold text-slate-800">
+                  {t(locale, 'scan.sortingRulesTitle')}
+                </p>
+                <p>{t(locale, 'scan.sortingRulesBody')}</p>
+              </div>
+
+              <button
+                type="button"
+                disabled={isScanning}
+                onClick={handleManualEntryStart}
+                className="min-h-[44px] text-xs font-semibold text-teal-800 hover:text-teal-950 disabled:opacity-45 underline underline-offset-2 text-left"
+              >
+                {t(locale, 'scan.manualEntryLink')}
+              </button>
+            </div>
+
+            {/* Right: Image Preview with Real Rotate & Crop Controls */}
+            <div className="lg:col-span-7 flex flex-col rounded-2xl border border-slate-200 bg-slate-50/80 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white border-b border-slate-200">
+                <span className="text-xs font-semibold text-slate-700 truncate max-w-[200px]">
+                  {imageFileName || t(locale, 'scan.previewPlaceholder')}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
+                    onClick={() => handleRotate(-90)}
+                    aria-label={t(locale, 'scan.rotateLeftAria')}
+                    className="min-h-[44px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    {t(locale, 'scan.rotateLeft')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
+                    onClick={() => handleRotate(90)}
+                    aria-label={t(locale, 'scan.rotateRightAria')}
+                    className="min-h-[44px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    {t(locale, 'scan.rotateRight')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!imageDataUrl || isScanning || !canTransformImage}
+                    onClick={() => setShowCropControls((v) => !v)}
+                    aria-expanded={showCropControls}
+                    className={`min-h-[44px] px-3 py-2 text-xs font-medium rounded-lg border inline-flex items-center gap-1 disabled:opacity-40 transition-colors ${
+                      showCropControls
+                        ? 'bg-teal-700 text-white border-teal-700'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
+                    }`}
+                  >
+                    <Crop className="w-3.5 h-3.5" aria-hidden="true" />
+                    {t(locale, 'scan.crop')}
+                  </button>
                 </div>
+              </div>
 
                 {/* Preview Canvas Container */}
                 <div className="flex-1 min-h-[260px] max-h-[380px] flex items-center justify-center p-4 overflow-hidden relative">
@@ -1187,9 +1182,9 @@ export default function ReceiptScannerModal({
               <button
                 type="button"
                 onClick={handleAddBlankLine}
-                className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-teal-800 border border-teal-200 bg-teal-50/70 hover:bg-teal-100 rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-teal-800 border border-teal-200 bg-teal-50/70 hover:bg-teal-100 rounded-lg inline-flex items-center gap-1.5 transition-colors"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4" aria-hidden="true" />
                 {t(locale, 'scan.addMissingItem')}
               </button>
             </div>
@@ -1205,7 +1200,7 @@ export default function ReceiptScannerModal({
                 className="px-5 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-amber-950"
               >
                 <div className="flex items-start gap-2 min-w-0">
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     {t(locale, 'scan.duplicateAlert', {
                       store: duplicateMatch.storeName,
@@ -1218,14 +1213,14 @@ export default function ReceiptScannerModal({
                   <button
                     type="button"
                     onClick={() => handleConfirm(true)}
-                    className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-700 text-white hover:bg-amber-800 transition-colors"
+                    className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-amber-700 text-white hover:bg-amber-800 transition-colors"
                   >
                     {t(locale, 'scan.addAnyway')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setDuplicateMatch(null)}
-                    className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
+                    className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
                   >
                     {t(locale, 'common.cancel')}
                   </button>
@@ -1239,7 +1234,7 @@ export default function ReceiptScannerModal({
                   setDuplicateMatch(null);
                   setStep('upload');
                 }}
-                className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors"
+                className="min-h-[44px] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors"
               >
                 {t(locale, 'scan.backToPhoto')}
               </button>
@@ -1251,7 +1246,7 @@ export default function ReceiptScannerModal({
                 <button
                   type="button"
                   onClick={() => handleConfirm(false)}
-                  className="min-h-[42px] px-5 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap"
+                  className="min-h-[44px] px-5 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap"
                 >
                   {t(locale, 'scan.confirmStock', { count: draft.items.length })}
                 </button>
@@ -1259,7 +1254,6 @@ export default function ReceiptScannerModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

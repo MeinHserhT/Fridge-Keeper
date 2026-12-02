@@ -48,15 +48,17 @@ import {
   t,
   type Locale,
 } from '@/lib/i18n';
+import dynamic from 'next/dynamic';
 import VisualKitchen from './VisualKitchen';
 import ItemDetailModal from './ItemDetailModal';
-import ReceiptScannerModal from './ReceiptScannerModal';
 import ShoppingListView from './ShoppingListView';
 import InsightsDashboard from './InsightsDashboard';
 import HistoryView from './HistoryView';
-import SettingsModal from './SettingsModal';
 import SignInGate, { triggerSignOut } from './SignInGate';
 import type { FeedbackPopData } from './FeedbackPop';
+
+const ReceiptScannerModal = dynamic(() => import('./ReceiptScannerModal'), { ssr: false });
+const SettingsModal = dynamic(() => import('./SettingsModal'), { ssr: false });
 
 interface AuthState {
   status: 'checking' | 'authenticated' | 'unauthenticated' | 'forbidden';
@@ -568,13 +570,13 @@ export default function FridgeKeeperApp() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen flex flex-col pb-16 md:pb-0">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
+        {/* Top Bar (solid white, zero backdrop-blur per R-10 / P4) */}
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
             <button
               type="button"
               onClick={() => setActiveTab('kitchen')}
-              className="text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display"
+              className="min-h-[44px] text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display"
             >
               {t(locale, 'app.name')}
             </button>
@@ -591,7 +593,7 @@ export default function FridgeKeeperApp() {
                     type="button"
                     onClick={() => setActiveTab(nav.id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                    className={`min-h-[44px] py-3 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                       isActive
                         ? 'border-teal-700 text-teal-800 font-semibold'
                         : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -612,9 +614,9 @@ export default function FridgeKeeperApp() {
               <button
                 type="button"
                 onClick={() => setScannerOpen(true)}
-                className="min-h-[40px] px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
               >
-                <ScanLine className="w-4 h-4" />
+                <ScanLine className="w-4 h-4" aria-hidden="true" />
                 {t(locale, 'nav.scanReceipt')}
               </button>
             </div>
@@ -629,13 +631,13 @@ export default function FridgeKeeperApp() {
               className="flex items-center justify-between gap-3 rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs sm:text-sm text-red-900"
             >
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" aria-hidden="true" />
                 <span>{t(locale, storageWarningKey)}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setStorageWarningKey(null)}
-                className="text-xs font-semibold text-red-800 hover:text-red-950 whitespace-nowrap"
+                className="min-h-[44px] px-2 text-xs font-semibold text-red-800 hover:text-red-950 whitespace-nowrap"
               >
                 {t(locale, 'common.dismiss')}
               </button>
@@ -666,13 +668,13 @@ export default function FridgeKeeperApp() {
                     type="button"
                     onClick={() => setUseTodayMode((v) => !v)}
                     aria-pressed={useTodayMode}
-                    className={`min-h-[40px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                    className={`min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
                       useTodayMode
                         ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
                         : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    <Hand className="w-4 h-4" />
+                    <Hand className="w-4 h-4" aria-hidden="true" />
                     {useTodayMode
                       ? t(locale, 'kitchen.useTodayOn')
                       : t(locale, 'kitchen.useTodayMode')}
@@ -682,9 +684,9 @@ export default function FridgeKeeperApp() {
                     type="button"
                     onClick={() => setSettingsOpen(true)}
                     aria-label={t(locale, 'kitchen.settingsAria')}
-                    className="min-h-[40px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                   >
-                    <Settings className="w-4 h-4" />
+                    <Settings className="w-4 h-4" aria-hidden="true" />
                     {t(locale, 'kitchen.settingsBtn')}
                   </button>
                 </div>
@@ -697,12 +699,15 @@ export default function FridgeKeeperApp() {
                   <div
                     role="group"
                     aria-label={t(locale, 'kitchen.filterGroupAria')}
-                    className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+                    className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg"
                   >
                     {(
                       [
                         { id: 'all', label: t(locale, 'kitchen.filterAll') },
-                        { id: 'low', label: t(locale, 'kitchen.filterLow', { count: alertSummary.low }) },
+                        {
+                          id: 'low',
+                          label: t(locale, 'kitchen.filterLow', { count: alertSummary.low }),
+                        },
                         {
                           id: 'expiring',
                           label: t(locale, 'kitchen.filterExpiring', {
@@ -718,8 +723,9 @@ export default function FridgeKeeperApp() {
                       <button
                         key={f.id}
                         type="button"
+                        aria-pressed={stockFilter === f.id}
                         onClick={() => setStockFilter(f.id)}
-                        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                        className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                           stockFilter === f.id
                             ? 'bg-white text-slate-900 shadow-sm'
                             : 'text-slate-600 hover:text-slate-900'
@@ -746,8 +752,9 @@ export default function FridgeKeeperApp() {
                       <button
                         key={p.id}
                         type="button"
+                        aria-pressed={mobilePane === p.id}
                         onClick={() => setMobilePane(p.id)}
-                        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                        className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                           mobilePane === p.id
                             ? 'bg-white text-slate-900 shadow-sm'
                             : 'text-slate-600 hover:text-slate-900'
@@ -761,7 +768,10 @@ export default function FridgeKeeperApp() {
 
                 {/* Search Input */}
                 <div className="relative w-full md:w-64">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search
+                    className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
                   <label htmlFor="kitchen-search" className="sr-only">
                     {t(locale, 'kitchen.searchLabel')}
                   </label>
@@ -771,18 +781,18 @@ export default function FridgeKeeperApp() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={t(locale, 'kitchen.searchPlaceholder')}
-                    className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </div>
               </div>
 
               {/* Active Alerts Strip (non-color-only) */}
               {(alertSummary.expiring > 0 || lowOrEmptyCount > 0) && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50/90 border border-amber-200 px-4 py-2.5 text-xs sm:text-sm text-amber-950">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2 text-xs sm:text-sm text-amber-950">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                     {alertSummary.expiring > 0 && (
                       <span className="inline-flex items-center gap-1.5 font-medium">
-                        <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                        <Clock className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                         {alertSummary.expiring === 1
                           ? t(locale, 'kitchen.alertExpiringOne')
                           : t(locale, 'kitchen.alertExpiringMany', {
@@ -792,7 +802,7 @@ export default function FridgeKeeperApp() {
                     )}
                     {lowOrEmptyCount > 0 && (
                       <span className="inline-flex items-center gap-1.5 font-medium">
-                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                         {lowOrEmptyCount === 1
                           ? t(locale, 'kitchen.alertShoppingOne')
                           : t(locale, 'kitchen.alertShoppingMany', { count: lowOrEmptyCount })}
@@ -802,7 +812,7 @@ export default function FridgeKeeperApp() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('shopping')}
-                    className="text-xs font-bold text-amber-900 underline underline-offset-2 hover:text-amber-950 whitespace-nowrap"
+                    className="min-h-[44px] px-1 text-xs font-bold text-amber-900 underline underline-offset-2 hover:text-amber-950 whitespace-nowrap"
                   >
                     {t(locale, 'kitchen.viewShoppingList')}
                   </button>
@@ -813,7 +823,7 @@ export default function FridgeKeeperApp() {
               {state.items.length > 0 && hasActiveFilter && filteredItems.length === 0 && (
                 <div
                   role="status"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white border border-slate-200 px-4 py-3 text-sm text-slate-700"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white border border-slate-200 px-4 py-2 text-sm text-slate-700"
                 >
                   <span>{t(locale, 'kitchen.noFilterMatch')}</span>
                   <button
@@ -822,7 +832,7 @@ export default function FridgeKeeperApp() {
                       setStockFilter('all');
                       setSearchQuery('');
                     }}
-                    className="text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2 whitespace-nowrap"
+                    className="min-h-[44px] px-2 text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2 whitespace-nowrap"
                   >
                     {t(locale, 'kitchen.resetFilters')}
                   </button>
@@ -914,22 +924,22 @@ export default function FridgeKeeperApp() {
         {lastUsageToast && (
           <div
             role="status"
-            className="fixed bottom-16 md:bottom-4 right-4 left-4 md:left-auto md:max-w-md z-40 flex items-center justify-between gap-3 rounded-xl bg-slate-900 text-white px-4 py-2.5 text-xs sm:text-sm shadow-lg border border-slate-700"
+            className="fixed bottom-16 md:bottom-4 right-4 left-4 md:left-auto md:max-w-md z-40 flex items-center justify-between gap-3 rounded-xl bg-slate-900 text-white px-4 py-1.5 text-xs sm:text-sm shadow-lg border border-slate-700"
           >
             <span className="truncate">{lastUsageToast.message}</span>
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => handleUndoUsage(lastUsageToast.entryId)}
-                className="inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
+                className="min-h-[44px] px-2 inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
               >
-                <Undo2 className="w-3.5 h-3.5" />
+                <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
                 {t(locale, 'common.undo')}
               </button>
               <button
                 type="button"
                 onClick={() => setLastUsageToast(null)}
-                className="text-slate-300 hover:text-white"
+                className="min-h-[44px] px-2 text-slate-300 hover:text-white"
               >
                 {t(locale, 'common.dismiss')}
               </button>
@@ -937,10 +947,10 @@ export default function FridgeKeeperApp() {
           </div>
         )}
 
-        {/* MOBILE BOTTOM NAVIGATION */}
+        {/* MOBILE BOTTOM NAVIGATION (solid white, zero backdrop-blur per R-10 / P4) */}
         <nav
           aria-label={t(locale, 'nav.mobileAria')}
-          className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-white border-t border-slate-200 grid grid-cols-4"
         >
           {navItems.map((nav) => {
             const Icon = nav.icon;
@@ -951,11 +961,11 @@ export default function FridgeKeeperApp() {
                 type="button"
                 onClick={() => setActiveTab(nav.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                  isActive ? 'text-teal-700' : 'text-slate-500'
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+                  isActive ? 'text-teal-700' : 'text-slate-600'
                 }`}
               >
-                <Icon className="w-5 h-5" />
+                <Icon className="w-5 h-5" aria-hidden="true" />
                 <span>{nav.label}</span>
               </button>
             );
@@ -973,7 +983,7 @@ export default function FridgeKeeperApp() {
             feedback={recentFeedback[selectedItem.id]}
             onClose={() => setSelectedItemId(null)}
             onAdjustQuantity={handleAdjustQuantity}
-            onMoveLocation={(itemId, location) => handleMoveLocation(itemId, location)}
+            onMoveLocation={handleMoveLocation}
             onRestockFull={handleRestockFull}
             onDelete={handleDeleteItem}
           />

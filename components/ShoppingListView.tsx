@@ -84,7 +84,7 @@ export default function ShoppingListView({
             type="button"
             onClick={handleCopy}
             disabled={remainingToBuy === 0}
-            className="min-h-[42px] px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
           >
             {copied ? <Check className="w-4 h-4 text-teal-600" /> : <Copy className="w-4 h-4" />}
             {copied ? t(locale, 'shop.copiedList') : t(locale, 'shop.copyList')}
@@ -108,31 +108,34 @@ export default function ShoppingListView({
               <h2 className="text-base font-bold text-slate-900">
                 {t(locale, 'shop.autoTitle')}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">{t(locale, 'shop.autoSub')}</p>
+              <p className="text-xs text-slate-600 mt-0.5">{t(locale, 'shop.autoSub')}</p>
             </div>
-            <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
+            <span className="text-xs font-mono tabular-nums font-semibold text-slate-600">
               {t(locale, 'common.itemsCount', { count: autoEntries.length })}
             </span>
           </div>
 
           {autoEntries.length === 0 ? (
             <div className="p-8 text-center">
-              <ShoppingBag className="w-8 h-8 text-teal-600/60 mx-auto mb-2" />
+              <ShoppingBag className="w-8 h-8 text-teal-600/70 mx-auto mb-2" aria-hidden="true" />
               <p className="text-sm font-semibold text-slate-900">
                 {t(locale, 'shop.wellStocked')}
               </p>
-              <p className="text-xs text-slate-500 mt-1">{t(locale, 'shop.wellStockedSub')}</p>
+              <p className="text-xs text-slate-600 mt-1">{t(locale, 'shop.wellStockedSub')}</p>
             </div>
           ) : (
             <ul className="divide-y divide-slate-100">
               {autoEntries.map((entry) => (
                 <li
                   key={entry.itemId}
-                  className={`px-5 py-3.5 flex items-center justify-between gap-3 transition-colors ${
+                  className={`px-4 py-2.5 flex items-center justify-between gap-2 transition-colors ${
                     entry.checked ? 'bg-slate-50/70' : 'hover:bg-slate-50/50'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <label
+                    htmlFor={`auto-shop-${entry.itemId}`}
+                    className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] cursor-pointer"
+                  >
                     <input
                       type="checkbox"
                       id={`auto-shop-${entry.itemId}`}
@@ -142,15 +145,14 @@ export default function ShoppingListView({
                       className="w-5 h-5 rounded border-slate-300 text-teal-700 focus:ring-teal-500 cursor-pointer shrink-0"
                     />
                     <div className="min-w-0">
-                      <label
-                        htmlFor={`auto-shop-${entry.itemId}`}
-                        className={`block text-sm font-semibold cursor-pointer truncate ${
-                          entry.checked ? 'line-through text-slate-400' : 'text-slate-900'
+                      <span
+                        className={`block text-sm font-semibold truncate ${
+                          entry.checked ? 'line-through text-slate-600' : 'text-slate-900'
                         }`}
                       >
                         {entry.name}
-                      </label>
-                      <p className="text-xs text-slate-500 truncate">
+                      </span>
+                      <p className="text-xs text-slate-600 truncate">
                         {entry.reason === 'empty'
                           ? t(locale, 'shop.emptyLeft')
                           : t(locale, 'shop.lowLeft', { qty: entry.remainingLabel })}{' '}
@@ -158,15 +160,15 @@ export default function ShoppingListView({
                         {getCategoryLabel(entry.category, locale)}
                       </p>
                     </div>
-                  </div>
+                  </label>
 
                   <button
                     type="button"
                     onClick={() => onRestockItem(entry.itemId)}
                     aria-label={t(locale, 'shop.restockAria', { name: entry.name })}
-                    className="min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-900 hover:bg-teal-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-teal-200 bg-teal-50 text-teal-900 hover:bg-teal-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                     {t(locale, 'shop.restock')}
                   </button>
                 </li>
@@ -184,7 +186,7 @@ export default function ShoppingListView({
             <h2 className="text-base font-bold text-slate-900">
               {t(locale, 'shop.extraTitle')}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">{t(locale, 'shop.extraSub')}</p>
+            <p className="text-xs text-slate-600 mt-0.5">{t(locale, 'shop.extraSub')}</p>
           </div>
 
           <form
@@ -200,7 +202,7 @@ export default function ShoppingListView({
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder={t(locale, 'shop.itemNamePlaceholder')}
-              className="flex-1 min-h-[40px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className="flex-1 min-h-[44px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
             <label htmlFor="manual-shop-qty" className="sr-only">
               {t(locale, 'shop.qtyLabel')}
@@ -211,27 +213,30 @@ export default function ShoppingListView({
               value={newQty}
               onChange={(e) => setNewQty(e.target.value)}
               placeholder={t(locale, 'shop.qtyPlaceholder')}
-              className="w-full sm:w-24 min-h-[40px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className="w-full sm:w-24 min-h-[44px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
             <button
               type="submit"
-              className="min-h-[40px] px-4 py-2 text-sm font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4" aria-hidden="true" />
               {t(locale, 'common.add')}
             </button>
           </form>
 
           {manualItems.length === 0 ? (
-            <p className="p-6 text-xs text-slate-500 text-center">{t(locale, 'shop.noExtras')}</p>
+            <p className="p-6 text-xs text-slate-600 text-center">{t(locale, 'shop.noExtras')}</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {manualItems.map((item) => (
                 <li
                   key={item.id}
-                  className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/50"
+                  className="px-4 py-2 flex items-center justify-between gap-2 hover:bg-slate-50/50"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <label
+                    htmlFor={`man-shop-${item.id}`}
+                    className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] cursor-pointer"
+                  >
                     <input
                       type="checkbox"
                       id={`man-shop-${item.id}`}
@@ -241,22 +246,21 @@ export default function ShoppingListView({
                       className="w-5 h-5 rounded border-slate-300 text-teal-700 focus:ring-teal-500 cursor-pointer shrink-0"
                     />
                     <div className="min-w-0">
-                      <label
-                        htmlFor={`man-shop-${item.id}`}
-                        className={`block text-sm font-medium cursor-pointer truncate ${
-                          item.checked ? 'line-through text-slate-400' : 'text-slate-900'
+                      <span
+                        className={`block text-sm font-medium truncate ${
+                          item.checked ? 'line-through text-slate-600' : 'text-slate-900'
                         }`}
                       >
                         {item.name}
-                      </label>
-                      <span className="text-xs text-slate-500 font-mono">{item.quantityLabel}</span>
+                      </span>
+                      <span className="text-xs text-slate-600 font-mono">{item.quantityLabel}</span>
                     </div>
-                  </div>
+                  </label>
                   <button
                     type="button"
                     onClick={() => onDeleteManualItem(item.id)}
                     aria-label={t(locale, 'shop.removeManualAria', { name: item.name })}
-                    className="min-w-[36px] min-h-[36px] rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors"
+                    className="min-w-[44px] min-h-[44px] rounded-lg text-slate-600 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

@@ -114,7 +114,7 @@ export default function SignInGate({
               type="button"
               aria-pressed={locale === 'en'}
               onClick={() => onChangeLocale('en')}
-              className={`min-h-[36px] px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+              className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
                 locale === 'en'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -126,7 +126,7 @@ export default function SignInGate({
               type="button"
               aria-pressed={locale === 'vi'}
               onClick={() => onChangeLocale('vi')}
-              className={`min-h-[36px] px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+              className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
                 locale === 'vi'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'

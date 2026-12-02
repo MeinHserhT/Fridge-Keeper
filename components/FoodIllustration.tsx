@@ -13,7 +13,7 @@ interface FoodIllustrationProps {
 
 const STROKE = '#1E293B';
 
-export default function FoodIllustration({
+function FoodIllustration({
   iconKey,
   emoji,
   mode = 'illustrated',
@@ -376,3 +376,6 @@ function renderCartoonGraphic(key: FoodIconKey): React.ReactNode {
       );
   }
 }
+
+export default React.memo(FoodIllustration);
+
