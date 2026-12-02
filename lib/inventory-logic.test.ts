@@ -5,12 +5,14 @@ import {
   assignShelfZone,
   buildAutoShoppingList,
   classifyItemHeuristic,
+  computeScaledDimensions,
   computeSpendingInsights,
   createInventoryFromDraft,
   exportInventoryToCsv,
   exportStateToJson,
   formatQuantityBadge,
   getItemAlertStatus,
+  normalizeParsedReceiptDraft,
   parseImportedCsvItems,
   parseImportedJsonState,
   reconcileReceiptTotal,
@@ -323,3 +325,128 @@ test('computeSpendingInsights does not mix incompatible units in topUsedItems', 
   );
   assert.equal(insights.topUsedItems.length, 2);
 });
+
+test('normalizeParsedReceiptDraft normalizes RM to MYR, drops negative discounts, trusts printed lineTotal, and handles empty scans', () => {
+  const longName = 'A'.repeat(160);
+  const res = normalizeParsedReceiptDraft(
+    {
+      storeName: 'Jaya Grocer',
+      purchaseDate: '2026-12-01',
+      currency: 'RM',
+      receiptTotal: 20.5,
+      detectedLanguage: 'ms',
+      items: [
+        {
+          originalName: longName,
+          englishName: 'Chicken Breast',
+          vietnameseName: 'Ức gà',
+          quantity: 0.5,
+          unit: 'KG',
+          unitPrice: 99, // Wrong unitPrice; printed lineTotal 12.50 must win
+          lineTotal: 12.5,
+          category: 'meat',
+          location: 'FRIDGE',
+          iconKey: 'chicken',
+          emoji: '🍗',
+          shelfLifeDays: 3,
+        },
+        {
+          originalName: 'PROMO DISCOUNT',
+          englishName: 'Promo Discount',
+          quantity: 1,
+          unit: 'PCS',
+          unitPrice: -3.0,
+          lineTotal: -3.0,
+        },
+        {
+          originalName: 'SUSU SEGAR 1L',
+          englishName: 'Fresh Milk',
+          vietnameseName: 'Sữa tươi',
+          quantity: 1,
+          unit: 'L',
+          unitPrice: 8.0,
+          lineTotal: 8.0,
+        },
+      ],
+    },
+    '2026-12-02'
+  );
+
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.draft.currency, 'MYR');
+    assert.equal(res.draft.items.length, 2, 'Negative discount line should be dropped');
+    assert.equal(res.draft.items[0].originalName.length, 120);
+    assert.equal(res.draft.items[0].unit, 'kg');
+    assert.equal(res.draft.items[0].lineTotal, 12.5);
+    assert.equal(res.draft.items[0].unitPrice, 25);
+    assert.equal(res.draft.items[0].vietnameseName, 'Ức gà');
+    assert.equal(res.draft.items[1].unit, 'L');
+    assert.equal(res.draft.items[1].location, 'FRIDGE');
+  }
+
+  const empty = normalizeParsedReceiptDraft({ storeName: 'Shop', items: [] }, '2026-12-02');
+  assert.deepEqual(empty, { ok: false, code: 'EMPTY_ITEMS' });
+});
+
+test('classifyItemHeuristic follows Malaysian/Vietnamese storage rules and avoids false substring matches', () => {
+  const cases: Array<[string, string, 'FRIDGE' | 'FREEZER' | 'CABINET']> = [
+    // 8 user core examples
+    ['Thịt heo ba rọi', 'Pork Belly', 'FRIDGE'],
+    ['Cá hồi phi lê', 'Salmon Fillet', 'FRIDGE'],
+    ['Rau muống', 'Water Spinach', 'FRIDGE'],
+    ['Kem socola', 'Chocolate Ice Cream', 'FREEZER'],
+    ['Mì gói Hảo Hảo', 'Instant Noodles', 'CABINET'],
+    ['Gia vị nấu phở', 'Pho Spices', 'CABINET'],
+    ['Bún khô', 'Dry Rice Vermicelli', 'CABINET'],
+    ['Nước tương Tam Thái Tử', 'Soy Sauce', 'CABINET'],
+    // Malaysian bills & false-hit traps
+    ['MAGGI AYAM 5X79G', 'Maggi Chicken Noodles', 'CABINET'],
+    ['MEE SEDAAP GORENG', 'Fried Instant Noodles', 'CABINET'],
+    ['BAYAM HIJAU', 'Green Spinach', 'FRIDGE'],
+    ['BUNGA KUBIS', 'Cauliflower', 'FRIDGE'],
+    ['KICAP MANIS HABHAL', 'Sweet Soy Sauce', 'CABINET'],
+    ['SOS CILI LIFE', 'Chilli Sauce', 'CABINET'],
+    ['SUSU UHT COKLAT', 'Chocolate UHT Milk', 'CABINET'],
+    ['AIR MINERAL SPRITZER', 'Mineral Water', 'CABINET'],
+    ['BAWANG BESAR', 'Big Onion', 'CABINET'],
+    ['UBI KENTANG', 'Potato', 'CABINET'],
+    ['SABUN PINGGAN JOY', 'Dishwashing Liquid', 'CABINET'],
+    ['TOILET ROLL 10S', 'Toilet Roll', 'CABINET'],
+    ['AYAM BRAND SARDIN', 'Canned Sardines', 'CABINET'],
+    ['SERBUK KARI DAGING', 'Meat Curry Powder', 'CABINET'],
+    ['SOTONG SEGAR', 'Fresh Squid', 'FRIDGE'],
+    ['KANGKUNG', 'Water Spinach', 'FRIDGE'],
+    ['AISKRIM WALLS', 'Walls Ice Cream', 'FREEZER'],
+    ['KEM ĐÁNH RĂNG COLGATE', 'Toothpaste', 'CABINET'],
+    ['SHAMPOO HEAD & SHOULDERS', 'Shampoo', 'CABINET'],
+    ['CHOCOLATE BAR', 'Chocolate Bar', 'CABINET'],
+    ['Sữa tươi'.normalize('NFD'), 'Fresh Milk', 'FRIDGE'],
+  ];
+
+  for (const [orig, eng, expectedLoc] of cases) {
+    const result = classifyItemHeuristic(orig, eng);
+    assert.equal(
+      result.location,
+      expectedLoc,
+      `Expected "${orig}" (${eng}) -> ${expectedLoc}, got ${result.location} (${result.category})`
+    );
+  }
+});
+
+test('computeScaledDimensions caps total pixels at 4 MP and max side at 4096 while keeping small images unchanged', () => {
+  // 12 MP 4:3 photo (4000x3000)
+  const photo = computeScaledDimensions(4000, 3000);
+  assert.ok(photo.width * photo.height <= 4_050_000, `Expected <= ~4MP, got ${photo.width}x${photo.height}`);
+  assert.ok(photo.width < 4000 && photo.height < 3000);
+
+  // Tall narrow receipt (1200x5000 = 6 MP, height > 4096)
+  const tall = computeScaledDimensions(1200, 5000);
+  assert.ok(tall.height <= 4096);
+  assert.ok(tall.width * tall.height <= 4_050_000);
+
+  // Small image stays exact
+  const small = computeScaledDimensions(800, 1200);
+  assert.deepEqual(small, { width: 800, height: 1200 });
+});
+

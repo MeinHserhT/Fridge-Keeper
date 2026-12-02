@@ -74,6 +74,7 @@ export interface InventoryItem {
   receiptId?: string;
   originalName: string;
   englishName: string;
+  vietnameseName?: string;
   detectedLanguage: string;
   quantity: number;
   initialQuantity: number;
@@ -96,6 +97,7 @@ export interface ParsedReceiptLine {
   id: string;
   originalName: string;
   englishName: string;
+  vietnameseName?: string;
   quantity: number;
   unit: GroceryUnit;
   unitPrice: number;
@@ -128,6 +130,7 @@ export interface ReceiptRecord {
   items: Array<{
     originalName: string;
     englishName: string;
+    vietnameseName?: string;
     quantity: number;
     unit: GroceryUnit;
     unitPrice: number;

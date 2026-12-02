@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
   Crop,
-  FileText,
+  Info,
   Loader2,
   Plus,
   RotateCcw,
@@ -26,6 +26,7 @@ import type {
 import {
   CATEGORY_LABELS,
   classifyItemHeuristic,
+  computeScaledDimensions,
   DEFAULT_CURRENCY,
   formatMoney,
   getTodayIso,
@@ -36,11 +37,6 @@ import {
   VALID_CATEGORIES,
   VALID_UNITS,
 } from '@/lib/inventory-logic';
-import {
-  getSampleReceipts,
-  renderSampleReceiptDataUrl,
-  type SampleReceiptPreset,
-} from '@/lib/sample-receipts';
 
 interface ReceiptScannerModalProps {
   defaultCurrency: string;
@@ -57,6 +53,93 @@ interface CropBounds {
 }
 
 const DEFAULT_CROP: CropBounds = { top: 0, bottom: 0, left: 0, right: 0 };
+const MAX_UPLOAD_BASE64_LENGTH = 5_000_000; // ~3.75 MB decoded, safely below 4 MB server cap
+const SCAN_TIMEOUT_MS = 60_000;
+
+function createBlankLine(id: string): ParsedReceiptLine {
+  return {
+    id,
+    originalName: '',
+    englishName: '',
+    vietnameseName: '',
+    quantity: 1,
+    unit: 'pcs',
+    unitPrice: 0,
+    lineTotal: 0,
+    category: 'other',
+    location: 'CABINET',
+    iconKey: 'box',
+    emoji: '📦',
+    shelfLifeDays: 30,
+  };
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('IMAGE_DECODE_FAILED'));
+    img.src = src;
+  });
+}
+
+async function rotateImageDataUrl(src: string, degrees: 90 | -90): Promise<string> {
+  const img = await loadImage(src);
+  const rotW = img.naturalHeight;
+  const rotH = img.naturalWidth;
+  const scaled = computeScaledDimensions(rotW, rotH);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = scaled.width;
+  canvas.height = scaled.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('CANVAS_UNAVAILABLE');
+
+  const scaleX = scaled.width / rotW;
+  const scaleY = scaled.height / rotH;
+  ctx.translate(scaled.width / 2, scaled.height / 2);
+  ctx.rotate((degrees * Math.PI) / 180);
+  ctx.drawImage(
+    img,
+    (-img.naturalWidth * scaleX) / 2,
+    (-img.naturalHeight * scaleY) / 2,
+    img.naturalWidth * scaleX,
+    img.naturalHeight * scaleY
+  );
+  return canvas.toDataURL('image/jpeg', 0.88);
+}
+
+async function resizeAndCropImage(
+  src: string,
+  mimeType: string,
+  crop: CropBounds
+): Promise<{ base64: string; mimeType: string; decodedOnCanvas: boolean }> {
+  try {
+    const img = await loadImage(src);
+    const sx = Math.round((crop.left / 100) * img.naturalWidth);
+    const sy = Math.round((crop.top / 100) * img.naturalHeight);
+    const sw = Math.max(40, Math.round(img.naturalWidth * (1 - (crop.left + crop.right) / 100)));
+    const sh = Math.max(40, Math.round(img.naturalHeight * (1 - (crop.top + crop.bottom) / 100)));
+
+    const scaled = computeScaledDimensions(sw, sh);
+    const canvas = document.createElement('canvas');
+    canvas.width = scaled.width;
+    canvas.height = scaled.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return { base64: src, mimeType, decodedOnCanvas: false };
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, scaled.width, scaled.height);
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    if (dataUrl.length > MAX_UPLOAD_BASE64_LENGTH) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+    }
+    return { base64: dataUrl, mimeType: 'image/jpeg', decodedOnCanvas: true };
+  } catch {
+    // Undecodable format (e.g., HEIC in Chromium): pass through only if small enough
+    return { base64: src, mimeType, decodedOnCanvas: false };
+  }
+}
 
 export default function ReceiptScannerModal({
   defaultCurrency,
@@ -68,13 +151,13 @@ export default function ReceiptScannerModal({
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [imageMimeType, setImageMimeType] = useState<string>('image/jpeg');
   const [imageFileName, setImageFileName] = useState<string>('');
-  const [rotation, setRotation] = useState<number>(0);
+  const [canTransformImage, setCanTransformImage] = useState<boolean>(true);
   const [crop, setCrop] = useState<CropBounds>(DEFAULT_CROP);
   const [showCropControls, setShowCropControls] = useState<boolean>(false);
   const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
   const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [isRotating, setIsRotating] = useState<boolean>(false);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [activeSample, setActiveSample] = useState<SampleReceiptPreset | null>(null);
 
   const [draft, setDraft] = useState<ParsedReceiptDraft>(() => ({
     storeName: '',
@@ -87,176 +170,158 @@ export default function ReceiptScannerModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
-  const samples = useMemo(() => getSampleReceipts(), []);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const reconciliation = useMemo(
     () => reconcileReceiptTotal(draft.items, draft.receiptTotal, draft.currency),
     [draft.items, draft.receiptTotal, draft.currency]
   );
 
+  const currencyOptions = useMemo(() => {
+    const list: string[] = [...SUPPORTED_CURRENCIES];
+    const current = (draft.currency || DEFAULT_CURRENCY).toUpperCase();
+    if (current && !list.includes(current)) {
+      list.unshift(current);
+    }
+    return list;
+  }, [draft.currency]);
+
+  const handleClose = () => {
+    abortRef.current?.abort();
+    onClose();
+  };
+
   const handleFileSelected = (file: File | null | undefined) => {
-    if (!file) return;
+    if (!file || isScanning) return;
     setScanError(null);
-    setActiveSample(null);
     setImageFileName(file.name);
-    const mime = file.type || (file.name.toLowerCase().endsWith('.heic') ? 'image/heic' : 'image/jpeg');
+    const mime =
+      file.type || (file.name.toLowerCase().endsWith('.heic') ? 'image/heic' : 'image/jpeg');
     setImageMimeType(mime);
-    setRotation(0);
     setCrop(DEFAULT_CROP);
+    setShowCropControls(false);
 
     const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageDataUrl(reader.result);
+    reader.onload = async () => {
+      if (typeof reader.result !== 'string') return;
+      const rawUrl = reader.result;
+      try {
+        await loadImage(rawUrl);
+        setCanTransformImage(true);
+      } catch {
+        setCanTransformImage(false);
       }
+      setImageDataUrl(rawUrl);
     };
     reader.readAsDataURL(file);
   };
 
-  const handlePickSample = (preset: SampleReceiptPreset) => {
+  const handleRotate = async (degrees: 90 | -90) => {
+    if (!imageDataUrl || isScanning || isRotating || !canTransformImage) return;
+    setIsRotating(true);
     setScanError(null);
-    setActiveSample(preset);
-    setImageFileName(`${preset.id}.png`);
-    setImageMimeType('image/png');
-    setRotation(0);
-    setCrop(DEFAULT_CROP);
-    const dataUrl = renderSampleReceiptDataUrl(preset);
-    setImageDataUrl(dataUrl);
-  };
-
-  const buildProcessedImageDataUrl = async (): Promise<{
-    base64: string;
-    mimeType: string;
-  }> => {
-    if (!imageDataUrl) {
-      throw new Error('No receipt image selected.');
+    try {
+      const rotated = await rotateImageDataUrl(imageDataUrl, degrees);
+      setImageDataUrl(rotated);
+      setImageMimeType('image/jpeg');
+      setCrop(DEFAULT_CROP);
+    } catch {
+      setScanError('Could not rotate this image format in your browser.');
+    } finally {
+      setIsRotating(false);
     }
-    // If HEIC (which Chromium cannot draw on canvas), send original data URL directly
-    if (imageMimeType === 'image/heic' || imageMimeType === 'image/heif') {
-      return { base64: imageDataUrl, mimeType: imageMimeType };
-    }
-
-    const needsTransform =
-      rotation % 360 !== 0 ||
-      crop.top > 0 ||
-      crop.bottom > 0 ||
-      crop.left > 0 ||
-      crop.right > 0;
-
-    if (!needsTransform) {
-      return { base64: imageDataUrl, mimeType: imageMimeType };
-    }
-
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const rad = ((rotation % 360) * Math.PI) / 180;
-        const swapDims = Math.abs(rotation % 180) === 90;
-        const rotW = swapDims ? img.naturalHeight : img.naturalWidth;
-        const rotH = swapDims ? img.naturalWidth : img.naturalHeight;
-
-        const rotCanvas = document.createElement('canvas');
-        rotCanvas.width = rotW;
-        rotCanvas.height = rotH;
-        const rCtx = rotCanvas.getContext('2d');
-        if (!rCtx) {
-          resolve({ base64: imageDataUrl, mimeType: imageMimeType });
-          return;
-        }
-        rCtx.translate(rotW / 2, rotH / 2);
-        rCtx.rotate(rad);
-        rCtx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
-
-        const sx = Math.round((crop.left / 100) * rotW);
-        const sy = Math.round((crop.top / 100) * rotH);
-        const sw = Math.max(40, Math.round(rotW * (1 - (crop.left + crop.right) / 100)));
-        const sh = Math.max(40, Math.round(rotH * (1 - (crop.top + crop.bottom) / 100)));
-
-        const outCanvas = document.createElement('canvas');
-        outCanvas.width = sw;
-        outCanvas.height = sh;
-        const oCtx = outCanvas.getContext('2d');
-        if (!oCtx) {
-          resolve({ base64: imageDataUrl, mimeType: imageMimeType });
-          return;
-        }
-        oCtx.drawImage(rotCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
-        resolve({ base64: outCanvas.toDataURL('image/jpeg', 0.9), mimeType: 'image/jpeg' });
-      };
-      img.onerror = () => {
-        resolve({ base64: imageDataUrl, mimeType: imageMimeType });
-      };
-      img.src = imageDataUrl;
-    });
   };
 
   const handleRunAiScan = async () => {
-    if (!imageDataUrl) {
-      setScanError('Please upload a receipt image or pick a sample receipt first.');
+    if (!imageDataUrl || isScanning) {
+      if (!imageDataUrl) setScanError('Please upload a receipt photo first.');
       return;
     }
     setIsScanning(true);
     setScanError(null);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), SCAN_TIMEOUT_MS);
+
     try {
-      const processed = await buildProcessedImageDataUrl();
+      const processed = await resizeAndCropImage(imageDataUrl, imageMimeType, crop);
+      if (processed.base64.length > MAX_UPLOAD_BASE64_LENGTH) {
+        setScanError(
+          processed.decodedOnCanvas
+            ? 'Receipt image is still over 4 MB after resizing. Please crop out the background or retake the photo.'
+            : 'This HEIC photo is too large and cannot be resized by your browser. Please retake it with the Use Camera button.'
+        );
+        return;
+      }
+
       const res = await fetch('/api/receipt/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           imageBase64: processed.base64,
           mimeType: processed.mimeType,
+          clientDate: getTodayIso(),
         }),
       });
+
       if (res.status === 401 || res.status === 403) {
         onAuthRequired?.(res.status);
         onClose();
         return;
       }
-      const data = (await res.json()) as { draft?: ParsedReceiptDraft; error?: string };
-      if (!res.ok || !data.draft) {
-        setScanError(data.error || 'Could not extract items from this receipt.');
+
+      let data: { draft?: ParsedReceiptDraft; error?: string } | null = null;
+      try {
+        data = (await res.json()) as { draft?: ParsedReceiptDraft; error?: string };
+      } catch {
+        setScanError(
+          res.status === 413
+            ? 'Receipt image is too large (max 4 MB). Please crop or retake the photo.'
+            : 'The server returned an unexpected response while scanning. Please try again.'
+        );
         return;
       }
+
+      if (!res.ok || !data?.draft) {
+        setScanError(data?.error || 'Could not extract items from this receipt.');
+        return;
+      }
+
       setDraft(data.draft);
       setStep('review');
     } catch (err) {
-      setScanError(
-        err instanceof Error ? err.message : 'Network error while scanning receipt.'
-      );
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setScanError('Scanning timed out after 60 seconds. Please try again or enter items manually.');
+      } else {
+        setScanError('Network error while scanning receipt. Check your connection and try again.');
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       setIsScanning(false);
     }
   };
 
-  const handleOpenSampleDirectly = () => {
-    if (!activeSample) return;
-    setDraft(structuredClone(activeSample.draft));
-    setStep('review');
-  };
-
   const handleManualEntryStart = () => {
+    if (isScanning) return;
+    setScanError(null);
     setDraft({
-      storeName: 'Local Grocery',
+      storeName: '',
       purchaseDate: getTodayIso(),
       currency: defaultCurrency || DEFAULT_CURRENCY,
       receiptTotal: 0,
       detectedLanguage: 'en',
-      items: [
-        {
-          id: `manual-${Date.now()}`,
-          originalName: '',
-          englishName: '',
-          quantity: 1,
-          unit: 'pcs',
-          unitPrice: 0,
-          lineTotal: 0,
-          category: 'produce',
-          location: 'FRIDGE',
-          iconKey: 'apple',
-          emoji: '🍎',
-          shelfLifeDays: 7,
-        },
-      ],
+      items: [createBlankLine(`manual-${Date.now()}`)],
     });
     setStep('review');
   };
@@ -267,18 +332,11 @@ export default function ReceiptScannerModal({
       items: prev.items.map((row) => {
         if (row.id !== lineId) return row;
         const next = { ...row, ...patch };
-        if (patch.originalName !== undefined && (!row.englishName || row.englishName === row.originalName)) {
+        if (
+          patch.originalName !== undefined &&
+          (!row.englishName || row.englishName === row.originalName)
+        ) {
           next.englishName = patch.originalName;
-        }
-        if (patch.originalName !== undefined || patch.englishName !== undefined) {
-          const inferred = classifyItemHeuristic(next.originalName, next.englishName);
-          if (patch.category === undefined && row.category === 'other') {
-            next.category = inferred.category;
-            next.location = inferred.location;
-          }
-          next.iconKey = inferred.iconKey;
-          next.emoji = inferred.emoji;
-          next.shelfLifeDays = inferred.shelfLifeDays;
         }
         if (patch.quantity !== undefined || patch.unitPrice !== undefined) {
           if (patch.lineTotal === undefined) {
@@ -290,26 +348,31 @@ export default function ReceiptScannerModal({
     }));
   };
 
+  // Run keyword fallback only on blur and only when row is still unclassified ("other") (Bug 12)
+  const inferCategoryOnBlur = (lineId: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      items: prev.items.map((row) => {
+        if (row.id !== lineId || row.category !== 'other') return row;
+        if (!row.originalName.trim() && !row.englishName.trim()) return row;
+        const inferred = classifyItemHeuristic(row.originalName, row.englishName);
+        if (inferred.category === 'other') return row;
+        return {
+          ...row,
+          category: inferred.category,
+          location: inferred.location,
+          iconKey: inferred.iconKey,
+          emoji: inferred.emoji,
+          shelfLifeDays: inferred.shelfLifeDays,
+        };
+      }),
+    }));
+  };
+
   const handleAddBlankLine = () => {
     setDraft((prev) => ({
       ...prev,
-      items: [
-        ...prev.items,
-        {
-          id: `add-${Date.now()}-${prev.items.length}`,
-          originalName: '',
-          englishName: '',
-          quantity: 1,
-          unit: 'pcs',
-          unitPrice: 0,
-          lineTotal: 0,
-          category: 'other',
-          location: 'CABINET',
-          iconKey: 'box',
-          emoji: '📦',
-          shelfLifeDays: 30,
-        },
-      ],
+      items: [...prev.items, createBlankLine(`add-${Date.now()}-${prev.items.length}`)],
     }));
   };
 
@@ -321,15 +384,25 @@ export default function ReceiptScannerModal({
   };
 
   const handleConfirm = () => {
-    const validItems = draft.items.filter(
-      (i) => i.originalName.trim().length > 0 || i.englishName.trim().length > 0
-    );
+    const validItems = draft.items
+      .filter((i) => i.originalName.trim().length > 0 || i.englishName.trim().length > 0)
+      .map((i) => ({
+        ...i,
+        quantity: Number.isFinite(i.quantity) && i.quantity > 0 ? i.quantity : 1,
+        unitPrice: Number.isFinite(i.unitPrice) && i.unitPrice >= 0 ? i.unitPrice : 0,
+        lineTotal: Number.isFinite(i.lineTotal) && i.lineTotal >= 0 ? i.lineTotal : 0,
+      }));
     if (validItems.length === 0) {
       setScanError('Add at least one grocery item before confirming.');
       return;
     }
-    onConfirmReceipt({ ...draft, items: validItems });
+    const purchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(draft.purchaseDate)
+      ? draft.purchaseDate
+      : getTodayIso();
+    onConfirmReceipt({ ...draft, purchaseDate, items: validItems });
   };
+
+  const canOpenReview = draft.items.length > 0;
 
   return (
     <div
@@ -345,15 +418,15 @@ export default function ReceiptScannerModal({
             <h2 id="scanner-modal-title" className="text-lg font-bold text-slate-900">
               {step === 'upload' ? 'Upload Grocery Receipt' : 'Review & Edit Receipt Items'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-600 mt-0.5">
               {step === 'upload'
-                ? 'Supports English, Vietnamese, Malay, Chinese, Japanese & Thai receipts (JPG, PNG, HEIC, WebP)'
-                : 'Fix OCR text, remove bags or tax lines, and adjust storage locations before stocking'}
+                ? 'Photos are resized before upload and sent to our server and Google (Gemini) to read. Images are not saved.'
+                : 'Check product names, quantities, and fridge or cabinet placement before stocking'}
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close receipt scanner"
             className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors"
           >
@@ -362,28 +435,38 @@ export default function ReceiptScannerModal({
         </div>
 
         {/* Step Indicator */}
-        <div className="flex items-center gap-6 px-5 py-2.5 bg-slate-50 border-b border-slate-100 text-xs font-medium">
+        <div className="flex items-center gap-4 px-5 py-2.5 bg-slate-50 border-b border-slate-100 text-xs font-medium">
           <button
             type="button"
+            disabled={isScanning}
             onClick={() => setStep('upload')}
-            className={`whitespace-nowrap ${
-              step === 'upload' ? 'text-teal-800 font-bold' : 'text-slate-500 hover:text-slate-800'
+            className={`whitespace-nowrap disabled:opacity-50 ${
+              step === 'upload' ? 'text-teal-800 font-bold' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             1. Upload &amp; Crop Photo
           </button>
-          <span className="text-slate-300">/</span>
-          <span
-            className={`whitespace-nowrap ${
-              step === 'review' ? 'text-teal-800 font-bold' : 'text-slate-400'
+          <span className="text-slate-400" aria-hidden="true">/</span>
+          <button
+            type="button"
+            disabled={!canOpenReview || isScanning}
+            onClick={() => {
+              if (canOpenReview) setStep('review');
+            }}
+            className={`whitespace-nowrap disabled:opacity-50 ${
+              step === 'review'
+                ? 'text-teal-800 font-bold'
+                : canOpenReview
+                  ? 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-400'
             }`}
           >
-            2. Review, Translate &amp; Categorize
-          </span>
+            2. Review &amp; Categorize
+          </button>
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {scanError && (
             <div
               role="alert"
@@ -396,18 +479,18 @@ export default function ReceiptScannerModal({
 
           {step === 'upload' ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left: Dropzone + Camera + Samples */}
+              {/* Left: Dropzone + Camera + Manual Entry */}
               <div className="lg:col-span-5 flex flex-col gap-4">
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
-                    setIsDraggingFile(true);
+                    if (!isScanning) setIsDraggingFile(true);
                   }}
                   onDragLeave={() => setIsDraggingFile(false)}
                   onDrop={(e) => {
                     e.preventDefault();
                     setIsDraggingFile(false);
-                    handleFileSelected(e.dataTransfer.files?.[0]);
+                    if (!isScanning) handleFileSelected(e.dataTransfer.files?.[0]);
                   }}
                   className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
                     isDraggingFile
@@ -419,20 +502,24 @@ export default function ReceiptScannerModal({
                   <p className="text-sm font-semibold text-slate-900">
                     Drag &amp; drop a grocery receipt photo
                   </p>
-                  <p className="text-xs text-slate-500 mt-1">JPG, PNG, HEIC, or WebP up to 12 MB</p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    JPG, PNG, WebP, or HEIC (auto-resized under 4 MB before upload)
+                  </p>
 
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                     <button
                       type="button"
+                      disabled={isScanning}
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
+                      className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 transition-colors whitespace-nowrap"
                     >
                       Choose Image
                     </button>
                     <button
                       type="button"
+                      disabled={isScanning}
                       onClick={() => cameraInputRef.current?.click()}
-                      className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                      className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                     >
                       <Camera className="w-3.5 h-3.5" />
                       Use Camera
@@ -444,7 +531,10 @@ export default function ReceiptScannerModal({
                     type="file"
                     accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                     className="hidden"
-                    onChange={(e) => handleFileSelected(e.target.files?.[0])}
+                    onChange={(e) => {
+                      handleFileSelected(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
                   />
                   <input
                     ref={cameraInputRef}
@@ -452,51 +542,34 @@ export default function ReceiptScannerModal({
                     accept="image/*"
                     capture="environment"
                     className="hidden"
-                    onChange={(e) => handleFileSelected(e.target.files?.[0])}
+                    onChange={(e) => {
+                      handleFileSelected(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
                   />
                 </div>
 
-                {/* Sample Multilingual Receipts */}
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-slate-700">
-                    Or try a multilingual sample receipt
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5">
+                  <p className="font-semibold text-slate-800">Sorting rules applied automatically</p>
+                  <p>
+                    Fresh meat, fish, eggs, fresh dairy, fruit and vegetables go to the{' '}
+                    <strong>Fridge</strong>. Frozen items and ice cream go to the{' '}
+                    <strong>Freezer</strong>. Dry goods, noodles, spices, sauces, UHT/canned drinks,
+                    onions, garlic, potatoes and household items go to the <strong>Cabinet</strong>.
                   </p>
-                  <div className="grid grid-cols-1 gap-2">
-                    {samples.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handlePickSample(preset)}
-                        className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 ${
-                          activeSample?.id === preset.id
-                            ? 'border-teal-600 bg-teal-50/70'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">
-                            {preset.label}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {preset.languageLabel} · {preset.draft.items.length} lines
-                          </p>
-                        </div>
-                        <FileText className="w-4 h-4 text-slate-400 shrink-0" />
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
                 <button
                   type="button"
+                  disabled={isScanning}
                   onClick={handleManualEntryStart}
-                  className="text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2 text-left pt-1"
+                  className="text-xs font-semibold text-teal-800 hover:text-teal-950 disabled:opacity-45 underline underline-offset-2 text-left pt-1"
                 >
                   Skip photo and type receipt items manually
                 </button>
               </div>
 
-              {/* Right: Image Preview with Rotate & Crop Controls */}
+              {/* Right: Image Preview with Real Rotate & Crop Controls */}
               <div className="lg:col-span-7 flex flex-col rounded-2xl border border-slate-200 bg-slate-50/80 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white border-b border-slate-200">
                   <span className="text-xs font-semibold text-slate-700 truncate max-w-[200px]">
@@ -505,27 +578,27 @@ export default function ReceiptScannerModal({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!imageDataUrl}
-                      onClick={() => setRotation((r) => (r - 90 + 360) % 360)}
+                      disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
+                      onClick={() => handleRotate(-90)}
                       aria-label="Rotate receipt left 90 degrees"
                       className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      Rotate L
+                      Rotate left
                     </button>
                     <button
                       type="button"
-                      disabled={!imageDataUrl}
-                      onClick={() => setRotation((r) => (r + 90) % 360)}
+                      disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
+                      onClick={() => handleRotate(90)}
                       aria-label="Rotate receipt right 90 degrees"
                       className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
                     >
                       <RotateCw className="w-3.5 h-3.5" />
-                      Rotate R
+                      Rotate right
                     </button>
                     <button
                       type="button"
-                      disabled={!imageDataUrl}
+                      disabled={!imageDataUrl || isScanning || !canTransformImage}
                       onClick={() => setShowCropControls((v) => !v)}
                       aria-expanded={showCropControls}
                       className={`min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center gap-1 disabled:opacity-40 transition-colors ${
@@ -543,46 +616,54 @@ export default function ReceiptScannerModal({
                 {/* Preview Canvas Container */}
                 <div className="flex-1 min-h-[260px] max-h-[380px] flex items-center justify-center p-4 overflow-hidden relative">
                   {imageDataUrl ? (
-                    <div className="relative inline-flex items-center justify-center max-h-[340px]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={imageDataUrl}
-                        alt="Uploaded grocery receipt preview"
-                        referrerPolicy="no-referrer"
-                        className="max-h-[330px] max-w-full object-contain rounded-lg shadow border border-slate-200 transition-transform duration-150"
-                        style={{ transform: `rotate(${rotation}deg)` }}
-                      />
-                      {/* Visual Crop Frame Overlay */}
-                      {(showCropControls ||
-                        crop.top > 0 ||
-                        crop.bottom > 0 ||
-                        crop.left > 0 ||
-                        crop.right > 0) && (
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute border-2 border-teal-500 bg-teal-500/10"
-                          style={{
-                            top: `${crop.top}%`,
-                            bottom: `${crop.bottom}%`,
-                            left: `${crop.left}%`,
-                            right: `${crop.right}%`,
-                          }}
+                    canTransformImage ? (
+                      <div className="relative inline-flex items-center justify-center max-h-[340px]">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={imageDataUrl}
+                          alt="Uploaded grocery receipt preview"
+                          referrerPolicy="no-referrer"
+                          className="max-h-[330px] max-w-full object-contain rounded-lg shadow border border-slate-200"
                         />
-                      )}
-                    </div>
+                        {(showCropControls ||
+                          crop.top > 0 ||
+                          crop.bottom > 0 ||
+                          crop.left > 0 ||
+                          crop.right > 0) && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute border-2 border-teal-500 bg-teal-500/10"
+                            style={{
+                              top: `${crop.top}%`,
+                              bottom: `${crop.bottom}%`,
+                              left: `${crop.left}%`,
+                              right: `${crop.right}%`,
+                            }}
+                          />
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-center text-slate-600 px-4 py-8 max-w-xs">
+                        <p className="text-sm font-semibold text-slate-800">{imageFileName}</p>
+                        <p className="text-xs mt-1">
+                          Preview and crop are unavailable for HEIC in this browser, but you can
+                          still scan it directly if under 4 MB.
+                        </p>
+                      </div>
+                    )
                   ) : (
-                    <div className="text-center text-slate-400 py-10">
+                    <div className="text-center text-slate-500 py-10">
                       <ScanLine className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                      <p className="text-sm font-medium text-slate-500">No receipt image yet</p>
+                      <p className="text-sm font-medium text-slate-600">No receipt image yet</p>
                       <p className="text-xs mt-1">
-                        Upload a photo or select a sample receipt on the left
+                        Choose a receipt photo or take one with your camera on the left
                       </p>
                     </div>
                   )}
                 </div>
 
                 {/* Adjustable Crop Margin Sliders */}
-                {showCropControls && imageDataUrl && (
+                {showCropControls && imageDataUrl && canTransformImage && (
                   <div className="px-4 py-3 bg-white border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                     {(['top', 'bottom', 'left', 'right'] as const).map((edge) => (
                       <label key={edge} className="flex flex-col gap-1">
@@ -606,30 +687,21 @@ export default function ReceiptScannerModal({
 
                 {/* Scan Action Bar */}
                 <div className="px-4 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5">
-                  {activeSample && (
-                    <button
-                      type="button"
-                      onClick={handleOpenSampleDirectly}
-                      className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
-                    >
-                      Review Sample Items Directly
-                    </button>
-                  )}
                   <button
                     type="button"
-                    disabled={!imageDataUrl || isScanning}
+                    disabled={!imageDataUrl || isScanning || isRotating}
                     onClick={handleRunAiScan}
                     className="min-h-[42px] px-5 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-45 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
                   >
                     {isScanning ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Reading &amp; Translating Receipt…
+                        Reading receipt...
                       </>
                     ) : (
                       <>
                         <ScanLine className="w-4 h-4" />
-                        Extract Items with AI
+                        Scan receipt
                       </>
                     )}
                   </button>
@@ -637,7 +709,7 @@ export default function ReceiptScannerModal({
               </div>
             </div>
           ) : (
-            /* STEP 2: EDITABLE REVIEW TABLE */
+            /* STEP 2: EDITABLE REVIEW */
             <div className="space-y-4">
               {/* Receipt Metadata Inputs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-50 rounded-xl p-4 border border-slate-200">
@@ -647,7 +719,7 @@ export default function ReceiptScannerModal({
                     type="text"
                     value={draft.storeName}
                     onChange={(e) => setDraft({ ...draft, storeName: e.target.value })}
-                    placeholder="Supermarket name"
+                    placeholder="e.g. Jaya Grocer, Lotus's, AEON"
                     className="min-h-[38px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </label>
@@ -667,7 +739,7 @@ export default function ReceiptScannerModal({
                     onChange={(e) => setDraft({ ...draft, currency: e.target.value })}
                     className="min-h-[38px] px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                   >
-                    {SUPPORTED_CURRENCIES.map((c) => (
+                    {currencyOptions.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
@@ -689,60 +761,180 @@ export default function ReceiptScannerModal({
                 </label>
               </div>
 
-              {/* Total Reconciliation Check Banner */}
+              {/* Neutral Total Info Strip (R5: bags/discounts/rounding are skipped) */}
               <div
                 data-testid="reconciliation-banner"
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 border text-sm ${
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 border text-xs sm:text-sm ${
                   reconciliation.matches
                     ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
                 }`}
               >
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-start gap-2">
                   {reconciliation.matches ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   ) : (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                   )}
                   <span className="font-medium">
                     {reconciliation.matches
                       ? `Line items match receipt total (${formatMoney(reconciliation.itemsSum, draft.currency)}).`
-                      : `Total mismatch: Line items sum to ${formatMoney(reconciliation.itemsSum, draft.currency)} vs receipt total ${formatMoney(reconciliation.receiptTotal, draft.currency)} (diff ${formatMoney(Math.abs(reconciliation.difference), draft.currency)}). Check for tax, discounts, or bags.`}
+                      : `Items sum: ${formatMoney(reconciliation.itemsSum, draft.currency)}. Receipt total: ${formatMoney(reconciliation.receiptTotal, draft.currency)}. The difference comes from skipped non-item lines such as bags, discounts, tax, or rounding.`}
                   </span>
                 </div>
-                <div className="flex items-center gap-3 text-xs">
-                  <span className="text-slate-600">
-                    Language:{' '}
-                    <strong>
-                      {LANGUAGE_LABELS[draft.detectedLanguage] ?? draft.detectedLanguage.toUpperCase()}
-                    </strong>
-                  </span>
-                  {!reconciliation.matches && (
-                    <button
-                      type="button"
-                      onClick={() => setDraft({ ...draft, receiptTotal: reconciliation.itemsSum })}
-                      className="px-3 py-1.5 rounded-lg bg-amber-900 text-white font-semibold hover:bg-amber-950 transition-colors whitespace-nowrap"
-                    >
-                      Sync Total to Sum
-                    </button>
-                  )}
-                </div>
+                <span className="text-xs text-slate-600 whitespace-nowrap">
+                  Language:{' '}
+                  <strong>
+                    {LANGUAGE_LABELS[draft.detectedLanguage] ?? draft.detectedLanguage.toUpperCase()}
+                  </strong>
+                </span>
               </div>
 
-              {/* Editable Line Items Table */}
-              <div className="border border-slate-200 rounded-xl overflow-x-auto">
+              {/* Mobile Stacked Review Cards (< 768px, I8) */}
+              <div className="md:hidden space-y-3">
+                {draft.items.map((row) => (
+                  <div
+                    key={row.id}
+                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 space-y-2">
+                        <label className="block">
+                          <span className="text-[11px] font-medium text-slate-600">
+                            Printed Name
+                          </span>
+                          <input
+                            type="text"
+                            value={row.originalName}
+                            onChange={(e) =>
+                              updateLine(row.id, { originalName: e.target.value })
+                            }
+                            onBlur={() => inferCategoryOnBlur(row.id)}
+                            placeholder="e.g. MAGGI KARI 5X79G"
+                            className="mt-0.5 w-full min-h-[40px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-[11px] font-medium text-slate-600">
+                            Display Name
+                          </span>
+                          <input
+                            type="text"
+                            value={row.englishName}
+                            onChange={(e) =>
+                              updateLine(row.id, { englishName: e.target.value })
+                            }
+                            onBlur={() => inferCategoryOnBlur(row.id)}
+                            placeholder="e.g. Curry Instant Noodles"
+                            className="mt-0.5 w-full min-h-[40px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLine(row.id)}
+                        aria-label={`Remove line ${row.englishName || row.originalName || 'item'}`}
+                        className="min-w-[40px] min-h-[40px] rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors shrink-0 mt-4"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="block">
+                        <span className="text-[11px] font-medium text-slate-600">Qty</span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.01"
+                          value={row.quantity}
+                          onChange={(e) =>
+                            updateLine(row.id, { quantity: Number(e.target.value) || 0 })
+                          }
+                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-lg"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] font-medium text-slate-600">Unit</span>
+                        <select
+                          value={row.unit}
+                          onChange={(e) =>
+                            updateLine(row.id, { unit: e.target.value as GroceryUnit })
+                          }
+                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                        >
+                          {VALID_UNITS.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] font-medium text-slate-600">Total</span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={row.lineTotal}
+                          onChange={(e) =>
+                            updateLine(row.id, { lineTotal: Number(e.target.value) || 0 })
+                          }
+                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs font-mono tabular-nums font-semibold border border-slate-200 rounded-lg"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="text-[11px] font-medium text-slate-600">Location</span>
+                        <select
+                          value={row.location}
+                          onChange={(e) =>
+                            updateLine(row.id, { location: e.target.value as StorageLocation })
+                          }
+                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                        >
+                          <option value="FRIDGE">Fridge</option>
+                          <option value="FREEZER">Freezer</option>
+                          <option value="CABINET">Cabinet</option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] font-medium text-slate-600">Category</span>
+                        <select
+                          value={row.category}
+                          onChange={(e) =>
+                            updateLine(row.id, { category: e.target.value as FoodCategory })
+                          }
+                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                        >
+                          {VALID_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {CATEGORY_LABELS[c]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Editable Line Items Table (>= 768px) */}
+              <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[880px]">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                      <th className="py-2.5 px-3 min-w-[175px]">Original Name</th>
-                      <th className="py-2.5 px-3 min-w-[175px]">English Translation</th>
+                      <th className="py-2.5 px-3 min-w-[175px]">Printed Name</th>
+                      <th className="py-2.5 px-3 min-w-[175px]">Display Name</th>
                       <th className="py-2.5 px-2 w-16 text-right">Qty</th>
                       <th className="py-2.5 px-2 w-20">Unit</th>
                       <th className="py-2.5 px-2 w-24 text-right">Unit Price</th>
                       <th className="py-2.5 px-2 w-24 text-right">Line Total</th>
                       <th className="py-2.5 px-2 w-28">Location</th>
                       <th className="py-2.5 px-2 w-32">Category</th>
-                      <th className="py-2.5 px-2 w-11 text-center">Del</th>
+                      <th className="py-2.5 px-2 w-14 text-center">Remove</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
@@ -751,23 +943,25 @@ export default function ReceiptScannerModal({
                         <td className="py-2 px-3">
                           <input
                             type="text"
-                            aria-label="Original item name"
+                            aria-label="Printed item name"
                             value={row.originalName}
                             onChange={(e) =>
                               updateLine(row.id, { originalName: e.target.value })
                             }
-                            placeholder="e.g. Sữa tươi"
+                            onBlur={() => inferCategoryOnBlur(row.id)}
+                            placeholder="e.g. SUSU SEGAR 1L"
                             className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </td>
                         <td className="py-2 px-3">
                           <input
                             type="text"
-                            aria-label="English item name"
+                            aria-label="Display item name"
                             value={row.englishName}
                             onChange={(e) =>
                               updateLine(row.id, { englishName: e.target.value })
                             }
+                            onBlur={() => inferCategoryOnBlur(row.id)}
                             placeholder="e.g. Fresh Milk"
                             className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
@@ -865,8 +1059,8 @@ export default function ReceiptScannerModal({
                           <button
                             type="button"
                             onClick={() => handleDeleteLine(row.id)}
-                            aria-label={`Delete line ${row.englishName || row.originalName || 'item'}`}
-                            className="min-w-[34px] min-h-[34px] rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors"
+                            aria-label={`Remove line ${row.englishName || row.originalName || 'item'}`}
+                            className="min-w-[36px] min-h-[36px] rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -900,7 +1094,7 @@ export default function ReceiptScannerModal({
               Back to Photo
             </button>
             <div className="flex items-center gap-3">
-              <span className="text-xs text-slate-500 font-mono tabular-nums hidden sm:inline">
+              <span className="text-xs text-slate-600 font-mono tabular-nums hidden sm:inline">
                 {draft.items.length} items · {formatMoney(reconciliation.itemsSum, draft.currency)}
               </span>
               <button
