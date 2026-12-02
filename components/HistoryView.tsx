@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Clock, Receipt, Undo2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock, Receipt, Trash2, Undo2 } from 'lucide-react';
 import type { ReceiptRecord, UsageLogEntry } from '@/lib/types';
 import { formatMoney, formatQuantityBadge, LANGUAGE_LABELS } from '@/lib/inventory-logic';
 
@@ -9,16 +9,19 @@ interface HistoryViewProps {
   usageLog: UsageLogEntry[];
   receipts: ReceiptRecord[];
   onUndoUsage: (entryId: string) => void;
+  onDeleteReceipt: (receiptId: string) => void;
 }
 
 export default function HistoryView({
   usageLog,
   receipts,
   onUndoUsage,
+  onDeleteReceipt,
 }: HistoryViewProps) {
   const [expandedReceiptId, setExpandedReceiptId] = useState<string | null>(
     receipts[0]?.id ?? null
   );
+  const [confirmDeleteReceiptId, setConfirmDeleteReceiptId] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -164,6 +167,42 @@ export default function HistoryView({
                             </li>
                           ))}
                         </ul>
+                        <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                          {confirmDeleteReceiptId === receipt.id ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs text-red-700 font-medium">
+                                Delete this receipt from history? Items on shelves stay unchanged.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteReceipt(receipt.id);
+                                  setConfirmDeleteReceiptId(null);
+                                  setExpandedReceiptId(null);
+                                }}
+                                className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
+                              >
+                                Confirm delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteReceiptId(null)}
+                                className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteReceiptId(receipt.id)}
+                              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Delete receipt
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </li>

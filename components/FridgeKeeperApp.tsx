@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import {
   AlertTriangle,
   BarChart3,
@@ -30,11 +31,12 @@ import {
   buildAutoShoppingList,
   computeSpendingInsights,
   createEmptyState,
-  createInventoryFromDraft,
+  formatFeedbackDelta,
   formatQuantityBadge,
   getDefaultTapUseAmount,
   getItemAlertStatus,
   getTodayIso,
+  mergeDraftIntoInventory,
   roundQty,
 } from '@/lib/inventory-logic';
 import { loadFridgeKeeperState, saveFridgeKeeperState } from '@/lib/storage';
@@ -46,6 +48,7 @@ import InsightsDashboard from './InsightsDashboard';
 import HistoryView from './HistoryView';
 import SettingsModal from './SettingsModal';
 import SignInGate, { triggerSignOut } from './SignInGate';
+import type { FeedbackPopData } from './FeedbackPop';
 
 interface AuthState {
   status: 'checking' | 'authenticated' | 'unauthenticated' | 'forbidden';
@@ -73,7 +76,10 @@ export default function FridgeKeeperApp() {
   const [mobilePane, setMobilePane] = useState<'all' | 'fridge' | 'cabinet'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [newlyAddedIds, setNewlyAddedIds] = useState<string[]>([]);
-  const [recentFeedback, setRecentFeedback] = useState<Record<string, string>>({});
+  const [recentFeedback, setRecentFeedback] = useState<Record<string, FeedbackPopData>>({});
+  const feedbackTimersRef = useRef<Map<string, number>>(new Map());
+  const feedbackSeqRef = useRef(0);
+  const newlyAddedTimerRef = useRef<number | null>(null);
   const [lastUsageToast, setLastUsageToast] = useState<{
     entryId: string;
     message: string;
@@ -244,6 +250,52 @@ export default function FridgeKeeperApp() {
     insightsCurrency,
   ]);
 
+  useEffect(() => {
+    const timers = feedbackTimersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+      if (newlyAddedTimerRef.current !== null) {
+        window.clearTimeout(newlyAddedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerBatchFeedback = (
+    entries: Array<{ itemId: string; delta: number; unit: GroceryUnit }>
+  ) => {
+    const valid = entries.filter((e) => Math.abs(e.delta) > 0);
+    if (valid.length === 0) return;
+
+    const batchUpdates: Record<string, FeedbackPopData> = {};
+    for (const entry of valid) {
+      const existingTimer = feedbackTimersRef.current.get(entry.itemId);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+      }
+      const seq = ++feedbackSeqRef.current;
+      const text = formatFeedbackDelta(entry.delta, entry.unit);
+      batchUpdates[entry.itemId] = { text, seq };
+
+      const timerId = window.setTimeout(() => {
+        feedbackTimersRef.current.delete(entry.itemId);
+        setRecentFeedback((prev) => {
+          if (prev[entry.itemId]?.seq !== seq) return prev;
+          const copy = { ...prev };
+          delete copy[entry.itemId];
+          return copy;
+        });
+      }, 950);
+      feedbackTimersRef.current.set(entry.itemId, timerId);
+    }
+
+    setRecentFeedback((prev) => ({ ...prev, ...batchUpdates }));
+  };
+
+  const triggerFeedback = (itemId: string, delta: number, unit: GroceryUnit) => {
+    triggerBatchFeedback([{ itemId, delta, unit }]);
+  };
+
   // Handlers
   const handleAdjustQuantity = (
     itemId: string,
@@ -254,6 +306,7 @@ export default function FridgeKeeperApp() {
     if (!target) return;
     const effectiveUnit = deltaUnit ?? target.unit;
     const { nextQuantity, actualUsed } = applyQuantityChange(target, delta, effectiveUnit);
+    const addedAmount = roundQty(nextQuantity - target.quantity);
 
     const logEntryId = `use-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newEntry =
@@ -288,19 +341,14 @@ export default function FridgeKeeperApp() {
     }));
 
     if (newEntry) {
+      triggerFeedback(itemId, -actualUsed, target.unit);
       const usedStr = formatQuantityBadge(actualUsed, target.unit);
-      setRecentFeedback((prev) => ({ ...prev, [itemId]: `-${usedStr}` }));
-      setTimeout(() => {
-        setRecentFeedback((prev) => {
-          const copy = { ...prev };
-          delete copy[itemId];
-          return copy;
-        });
-      }, 950);
       setLastUsageToast({
         entryId: logEntryId,
         message: `Logged ${usedStr} of ${target.englishName}`,
       });
+    } else if (addedAmount > 0) {
+      triggerFeedback(itemId, addedAmount, target.unit);
     }
   };
 
@@ -333,6 +381,9 @@ export default function FridgeKeeperApp() {
   };
 
   const handleRestockFull = (itemId: string) => {
+    const target = state.items.find((i) => i.id === itemId);
+    const addedAmount = target ? roundQty(target.initialQuantity - target.quantity) : 0;
+
     setState((prev) => ({
       ...prev,
       items: prev.items.map((item) =>
@@ -346,6 +397,10 @@ export default function FridgeKeeperApp() {
       ),
       checkedAutoShoppingIds: prev.checkedAutoShoppingIds.filter((id) => id !== itemId),
     }));
+
+    if (target && addedAmount > 0) {
+      triggerFeedback(itemId, addedAmount, target.unit);
+    }
   };
 
   const handleDeleteItem = (itemId: string) => {
@@ -356,25 +411,50 @@ export default function FridgeKeeperApp() {
     }));
   };
 
-  const handleConfirmReceipt = (draft: ParsedReceiptDraft) => {
-    const { receipt, newItems } = createInventoryFromDraft(draft);
+  const handleDeleteReceipt = (receiptId: string) => {
     setState((prev) => ({
       ...prev,
-      items: [...newItems, ...prev.items],
+      receipts: prev.receipts.filter((r) => r.id !== receiptId),
+    }));
+  };
+
+  const handleConfirmReceipt = (draft: ParsedReceiptDraft) => {
+    const { receipt, nextItems, affectedIds, feedbackDeltas } = mergeDraftIntoInventory(
+      state.items,
+      draft
+    );
+    const affectedSet = new Set(affectedIds);
+
+    setState((prev) => ({
+      ...prev,
+      items: nextItems,
       receipts: [receipt, ...prev.receipts],
+      checkedAutoShoppingIds: prev.checkedAutoShoppingIds.filter((id) => !affectedSet.has(id)),
     }));
     setScannerOpen(false);
     setActiveTab('kitchen');
     setStockFilter('all');
     setSearchQuery('');
-    const ids = newItems.map((i) => i.id);
-    setNewlyAddedIds(ids);
-    setTimeout(() => setNewlyAddedIds([]), 2800);
+    setMobilePane('all');
+    setNewlyAddedIds(affectedIds);
+    if (newlyAddedTimerRef.current !== null) {
+      window.clearTimeout(newlyAddedTimerRef.current);
+    }
+    newlyAddedTimerRef.current = window.setTimeout(() => setNewlyAddedIds([]), 2800);
+    triggerBatchFeedback(feedbackDeltas);
   };
 
   const handleUndoUsage = (entryId: string) => {
     const entry = state.usageLog.find((u) => u.id === entryId);
     if (!entry) return;
+    const target = state.items.find((i) => i.id === entry.itemId);
+    const restoredAmount = target
+      ? roundQty(
+          Math.min(target.initialQuantity, roundQty(target.quantity + entry.amountUsed)) -
+            target.quantity
+        )
+      : 0;
+
     setState((prev) => ({
       ...prev,
       items: prev.items.map((item) =>
@@ -390,6 +470,10 @@ export default function FridgeKeeperApp() {
       ),
       usageLog: prev.usageLog.filter((u) => u.id !== entryId),
     }));
+
+    if (target && restoredAmount > 0) {
+      triggerFeedback(entry.itemId, restoredAmount, target.unit);
+    }
     if (lastUsageToast?.entryId === entryId) {
       setLastUsageToast(null);
     }
@@ -446,6 +530,7 @@ export default function FridgeKeeperApp() {
   const hasActiveFilter = stockFilter !== 'all' || searchQuery.trim().length > 0;
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen flex flex-col pb-16 md:pb-0">
       {/* STRICT 3-ZONE TOP BAR CONTRACT */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
@@ -674,33 +759,6 @@ export default function FridgeKeeperApp() {
               </div>
             )}
 
-            {/* Undo Toast for Use Today Mode */}
-            {lastUsageToast && (
-              <div
-                role="status"
-                className="flex items-center justify-between gap-3 rounded-xl bg-slate-900 text-white px-4 py-2.5 text-xs sm:text-sm"
-              >
-                <span>{lastUsageToast.message}</span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleUndoUsage(lastUsageToast.entryId)}
-                    className="inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
-                  >
-                    <Undo2 className="w-3.5 h-3.5" />
-                    Undo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLastUsageToast(null)}
-                    className="text-slate-400 hover:text-white"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Empty Search/Filter Result Notice */}
             {state.items.length > 0 && hasActiveFilter && filteredItems.length === 0 && (
               <div
@@ -792,9 +850,37 @@ export default function FridgeKeeperApp() {
             usageLog={state.usageLog}
             receipts={state.receipts}
             onUndoUsage={handleUndoUsage}
+            onDeleteReceipt={handleDeleteReceipt}
           />
         )}
       </main>
+
+      {/* Fixed Undo Toast so tapping items never shifts the shelves */}
+      {lastUsageToast && (
+        <div
+          role="status"
+          className="fixed bottom-16 md:bottom-4 right-4 left-4 md:left-auto md:max-w-md z-40 flex items-center justify-between gap-3 rounded-xl bg-slate-900 text-white px-4 py-2.5 text-xs sm:text-sm shadow-lg border border-slate-700"
+        >
+          <span className="truncate">{lastUsageToast.message}</span>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleUndoUsage(lastUsageToast.entryId)}
+              className="inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => setLastUsageToast(null)}
+              className="text-slate-300 hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* MOBILE BOTTOM NAVIGATION (Compact 56px -> total sticky < 15% of 844px mobile viewport) */}
       <nav
@@ -828,6 +914,7 @@ export default function FridgeKeeperApp() {
           todayIso={todayIso}
           iconStyle={state.settings.iconStyle}
           shelfLifeOverrides={state.settings.shelfLifeOverrides}
+          feedback={recentFeedback[selectedItem.id]}
           onClose={() => setSelectedItemId(null)}
           onAdjustQuantity={handleAdjustQuantity}
           onMoveLocation={(itemId, location) => handleMoveLocation(itemId, location)}
@@ -839,6 +926,7 @@ export default function FridgeKeeperApp() {
       {scannerOpen && (
         <ReceiptScannerModal
           defaultCurrency={state.settings.defaultCurrency}
+          existingReceipts={state.receipts}
           onClose={() => setScannerOpen(false)}
           onConfirmReceipt={handleConfirmReceipt}
           onAuthRequired={(code) =>
@@ -877,5 +965,6 @@ export default function FridgeKeeperApp() {
         />
       )}
     </div>
+    </MotionConfig>
   );
 }

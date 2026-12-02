@@ -1742,3 +1742,201 @@ export function computeScaledDimensions(
     height: Math.max(1, Math.round(safeH * scale)),
   };
 }
+
+// --- Part 6: Re-purchase Merging, Duplicate Receipt Detection & Popup Delta Formatting ---
+
+export function normalizePrintName(name: string): string {
+  return String(name || '')
+    .normalize('NFC')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+export function formatFeedbackDelta(
+  delta: number,
+  unit: GroceryUnit,
+  packLabel: string = 'pk'
+): string {
+  const sign = delta >= 0 ? '+' : '-';
+  const abs = roundQty(Math.abs(delta));
+  if (unit === 'kg') {
+    return abs < 1 ? `${sign}${Math.round(abs * 1000)}g` : `${sign}${abs}kg`;
+  }
+  if (unit === 'g') return `${sign}${abs}g`;
+  if (unit === 'L') {
+    return abs < 1 ? `${sign}${Math.round(abs * 1000)}ml` : `${sign}${abs}L`;
+  }
+  if (unit === 'ml') return `${sign}${abs}ml`;
+  if (unit === 'pack') return `${sign}${abs} ${packLabel}`;
+  return `${sign}${abs}`;
+}
+
+export function findDuplicateReceipt(
+  receipts: ReceiptRecord[],
+  draft: ParsedReceiptDraft
+): ReceiptRecord | null {
+  const draftStore = normalizePrintName(draft.storeName || 'Grocery Store');
+  const draftCurrency = (draft.currency || DEFAULT_CURRENCY).trim().toUpperCase();
+  const tolerance = ZERO_DECIMAL_CURRENCIES.has(draftCurrency) ? 1 : 0.05;
+
+  for (const r of receipts) {
+    if (r.purchaseDate !== draft.purchaseDate) continue;
+    if (r.currency.trim().toUpperCase() !== draftCurrency) continue;
+    if (normalizePrintName(r.storeName) !== draftStore) continue;
+    if (Math.abs(r.receiptTotal - draft.receiptTotal) <= tolerance) {
+      return r;
+    }
+  }
+  return null;
+}
+
+export interface MergeDraftResult {
+  receipt: ReceiptRecord;
+  nextItems: InventoryItem[];
+  affectedIds: string[];
+  feedbackDeltas: Array<{ itemId: string; delta: number; unit: GroceryUnit }>;
+}
+
+export function mergeDraftIntoInventory(
+  existingItems: InventoryItem[],
+  draft: ParsedReceiptDraft,
+  idPrefix: string = `item-${Date.now()}`
+): MergeDraftResult {
+  const randSuffix = Math.random().toString(36).slice(2, 6);
+  const receiptId = `rcp-${Date.now()}-${randSuffix}`;
+  const nowIso = new Date().toISOString();
+  const storeName = draft.storeName.trim() || 'Grocery Store';
+  const currency = draft.currency || DEFAULT_CURRENCY;
+
+  const updatedExisting = existingItems.map((item) => ({ ...item }));
+  const createdItems: InventoryItem[] = [];
+  const affectedSet = new Set<string>();
+  const deltaMap = new Map<string, { delta: number; unit: GroceryUnit }>();
+
+  const recordDelta = (itemId: string, delta: number, unit: GroceryUnit) => {
+    affectedSet.add(itemId);
+    const prev = deltaMap.get(itemId);
+    if (prev && prev.unit === unit) {
+      deltaMap.set(itemId, { delta: roundQty(prev.delta + delta), unit });
+    } else {
+      deltaMap.set(itemId, { delta: roundQty(delta), unit });
+    }
+  };
+
+  const receiptLines: ReceiptRecord['items'] = [];
+
+  draft.items.forEach((line, idx) => {
+    const origName = line.originalName.trim() || line.englishName.trim() || 'Grocery Item';
+    const engName = line.englishName.trim() || origName;
+    const vieName = line.vietnameseName?.trim() || undefined;
+    const addedQty = roundQty(Math.max(0.01, line.quantity));
+    const unitPrice = roundMoney(line.unitPrice);
+    const lineTotal = roundMoney(line.lineTotal);
+    const lineKey = normalizePrintName(origName);
+
+    receiptLines.push({
+      originalName: origName,
+      englishName: engName,
+      vietnameseName: vieName,
+      quantity: addedQty,
+      unit: line.unit,
+      unitPrice,
+      lineTotal,
+      category: line.category,
+      location: line.location,
+    });
+
+    const match =
+      updatedExisting.find(
+        (i) =>
+          normalizePrintName(i.originalName) === lineKey &&
+          i.location === line.location &&
+          i.unit === line.unit
+      ) ??
+      createdItems.find(
+        (i) =>
+          normalizePrintName(i.originalName) === lineKey &&
+          i.location === line.location &&
+          i.unit === line.unit
+      );
+
+    if (match) {
+      if (match.quantity > 0) {
+        const nextQty = roundQty(match.quantity + addedQty);
+        match.quantity = nextQty;
+        match.initialQuantity = Math.max(match.initialQuantity, nextQty);
+        // Keep older purchaseDate & shelfLifeDays while stock remains (Q9)
+      } else {
+        match.quantity = addedQty;
+        match.initialQuantity = addedQty;
+        match.purchaseDate = draft.purchaseDate;
+        match.shelfLifeDays = Math.max(
+          1,
+          line.shelfLifeDays || DEFAULT_SHELF_LIFE_DAYS[line.category] || match.shelfLifeDays
+        );
+      }
+      match.unitPrice = unitPrice;
+      match.lineTotal = lineTotal;
+      match.currency = currency;
+      match.storeName = storeName;
+      match.receiptId = receiptId;
+      if (!match.vietnameseName && vieName) {
+        match.vietnameseName = vieName;
+      }
+      recordDelta(match.id, addedQty, match.unit);
+    } else {
+      const newItem: InventoryItem = {
+        id: `${idPrefix}-${idx}-${randSuffix}`,
+        receiptId,
+        originalName: origName,
+        englishName: engName,
+        vietnameseName: vieName,
+        detectedLanguage: draft.detectedLanguage || 'en',
+        quantity: addedQty,
+        initialQuantity: addedQty,
+        unit: line.unit,
+        unitPrice,
+        lineTotal,
+        currency,
+        location: line.location,
+        shelfZone: assignShelfZone(line.location, line.category),
+        category: line.category,
+        iconKey: line.iconKey,
+        emoji: line.emoji,
+        purchaseDate: draft.purchaseDate,
+        shelfLifeDays: Math.max(1, line.shelfLifeDays || DEFAULT_SHELF_LIFE_DAYS[line.category] || 7),
+        addedAt: nowIso,
+        storeName,
+      };
+      createdItems.push(newItem);
+      recordDelta(newItem.id, addedQty, newItem.unit);
+    }
+  });
+
+  const itemsSum = roundMoney(receiptLines.reduce((acc, i) => acc + i.lineTotal, 0));
+  const receipt: ReceiptRecord = {
+    id: receiptId,
+    storeName,
+    purchaseDate: draft.purchaseDate,
+    currency,
+    receiptTotal: roundMoney(draft.receiptTotal || itemsSum),
+    itemsSum,
+    detectedLanguage: draft.detectedLanguage || 'en',
+    itemCount: receiptLines.length,
+    createdAt: nowIso,
+    items: receiptLines,
+  };
+
+  return {
+    receipt,
+    nextItems: [...createdItems, ...updatedExisting],
+    affectedIds: Array.from(affectedSet),
+    feedbackDeltas: Array.from(deltaMap.entries()).map(([itemId, info]) => ({
+      itemId,
+      delta: info.delta,
+      unit: info.unit,
+    })),
+  };
+}
+

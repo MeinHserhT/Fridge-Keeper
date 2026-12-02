@@ -21,6 +21,7 @@ import type {
   GroceryUnit,
   ParsedReceiptDraft,
   ParsedReceiptLine,
+  ReceiptRecord,
   StorageLocation,
 } from '@/lib/types';
 import {
@@ -28,6 +29,7 @@ import {
   classifyItemHeuristic,
   computeScaledDimensions,
   DEFAULT_CURRENCY,
+  findDuplicateReceipt,
   formatMoney,
   getTodayIso,
   LANGUAGE_LABELS,
@@ -40,6 +42,7 @@ import {
 
 interface ReceiptScannerModalProps {
   defaultCurrency: string;
+  existingReceipts?: ReceiptRecord[];
   onClose: () => void;
   onConfirmReceipt: (draft: ParsedReceiptDraft) => void;
   onAuthRequired?: (status: 401 | 403) => void;
@@ -143,6 +146,7 @@ async function resizeAndCropImage(
 
 export default function ReceiptScannerModal({
   defaultCurrency,
+  existingReceipts = [],
   onClose,
   onConfirmReceipt,
   onAuthRequired,
@@ -158,6 +162,7 @@ export default function ReceiptScannerModal({
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [isRotating, setIsRotating] = useState<boolean>(false);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [duplicateMatch, setDuplicateMatch] = useState<ReceiptRecord | null>(null);
 
   const [draft, setDraft] = useState<ParsedReceiptDraft>(() => ({
     storeName: '',
@@ -383,7 +388,7 @@ export default function ReceiptScannerModal({
     }));
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = (forceDuplicate = false) => {
     const validItems = draft.items
       .filter((i) => i.originalName.trim().length > 0 || i.englishName.trim().length > 0)
       .map((i) => ({
@@ -399,7 +404,24 @@ export default function ReceiptScannerModal({
     const purchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(draft.purchaseDate)
       ? draft.purchaseDate
       : getTodayIso();
-    onConfirmReceipt({ ...draft, purchaseDate, items: validItems });
+    const itemsSum = roundMoney(validItems.reduce((acc, i) => acc + i.lineTotal, 0));
+    const finalDraft: ParsedReceiptDraft = {
+      ...draft,
+      purchaseDate,
+      receiptTotal: roundMoney(draft.receiptTotal || itemsSum),
+      items: validItems,
+    };
+
+    if (!forceDuplicate && existingReceipts.length > 0) {
+      const dup = findDuplicateReceipt(existingReceipts, finalDraft);
+      if (dup) {
+        setDuplicateMatch(dup);
+        return;
+      }
+    }
+
+    setDuplicateMatch(null);
+    onConfirmReceipt(finalDraft);
   };
 
   const canOpenReview = draft.items.length > 0;
@@ -1085,25 +1107,62 @@ export default function ReceiptScannerModal({
 
         {/* Footer Actions */}
         {step === 'review' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bg-slate-50 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={() => setStep('upload')}
-              className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors"
-            >
-              Back to Photo
-            </button>
-            <div className="flex items-center gap-3">
-              <span className="text-xs text-slate-600 font-mono tabular-nums hidden sm:inline">
-                {draft.items.length} items · {formatMoney(reconciliation.itemsSum, draft.currency)}
-              </span>
+          <div className="bg-slate-50 border-t border-slate-200">
+            {duplicateMatch && (
+              <div
+                role="alert"
+                className="px-5 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-amber-950"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <span>
+                    This receipt matches an existing one ({duplicateMatch.storeName},{' '}
+                    {duplicateMatch.purchaseDate},{' '}
+                    {formatMoney(duplicateMatch.receiptTotal, duplicateMatch.currency)}). Add
+                    anyway?
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleConfirm(true)}
+                    className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-700 text-white hover:bg-amber-800 transition-colors"
+                  >
+                    Add anyway
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDuplicateMatch(null)}
+                    className="min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
               <button
                 type="button"
-                onClick={handleConfirm}
-                className="min-h-[42px] px-5 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap"
+                onClick={() => {
+                  setDuplicateMatch(null);
+                  setStep('upload');
+                }}
+                className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors"
               >
-                Confirm &amp; Stock Kitchen ({draft.items.length})
+                Back to Photo
               </button>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-slate-600 font-mono tabular-nums hidden sm:inline">
+                  {draft.items.length} items · {formatMoney(reconciliation.itemsSum, draft.currency)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleConfirm(false)}
+                  className="min-h-[42px] px-5 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap"
+                >
+                  Confirm &amp; Stock Kitchen ({draft.items.length})
+                </button>
+              </div>
             </div>
           </div>
         )}
