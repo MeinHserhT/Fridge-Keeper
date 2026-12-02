@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -29,13 +29,14 @@ import {
   assignShelfZone,
   buildAutoShoppingList,
   computeSpendingInsights,
+  createEmptyState,
   createInventoryFromDraft,
   formatQuantityBadge,
   getDefaultTapUseAmount,
   getItemAlertStatus,
   getTodayIso,
+  roundQty,
 } from '@/lib/inventory-logic';
-import { createSeedState } from '@/lib/seed-data';
 import { loadFridgeKeeperState, saveFridgeKeeperState } from '@/lib/storage';
 import VisualKitchen from './VisualKitchen';
 import ItemDetailModal from './ItemDetailModal';
@@ -46,8 +47,10 @@ import HistoryView from './HistoryView';
 import SettingsModal from './SettingsModal';
 
 export default function FridgeKeeperApp() {
-  const [state, setState] = useState<FridgeKeeperState>(() => createSeedState());
+  const [state, setState] = useState<FridgeKeeperState>(() => createEmptyState());
   const [hydrated, setHydrated] = useState(false);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const lastLoadedRef = useRef<FridgeKeeperState | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('kitchen');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -64,20 +67,52 @@ export default function FridgeKeeperApp() {
     message: string;
   } | null>(null);
   const [insightsCurrency, setInsightsCurrency] = useState<string | undefined>(undefined);
-
-  const todayIso = useMemo(() => getTodayIso(), []);
+  const [todayIso, setTodayIso] = useState<string>(() => getTodayIso());
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setState(loadFridgeKeeperState());
+      const loaded = loadFridgeKeeperState();
+      lastLoadedRef.current = loaded.state;
+      setState(loaded.state);
+      if (loaded.corruptBackedUp) {
+        setStorageWarning(
+          'Saved browser data could not be read and was backed up locally. Started with an empty kitchen.'
+        );
+      }
       setHydrated(true);
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
+    const refreshToday = () => {
+      const next = getTodayIso();
+      setTodayIso((prev) => (prev === next ? prev : next));
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refreshToday();
+    };
+    window.addEventListener('focus', refreshToday);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', refreshToday);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!hydrated) return;
-    saveFridgeKeeperState(state);
+    if (lastLoadedRef.current === state) return;
+    lastLoadedRef.current = state;
+    const saved = saveFridgeKeeperState(state);
+    if (!saved) {
+      const timer = window.setTimeout(() => {
+        setStorageWarning(
+          'Could not save changes to browser storage (storage may be full or blocked).'
+        );
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
   }, [state, hydrated]);
 
   const selectedItem = useMemo(
@@ -134,18 +169,25 @@ export default function FridgeKeeperApp() {
     [state.items, todayIso, state.checkedAutoShoppingIds, state.settings.shelfLifeOverrides]
   );
 
-  const insights = useMemo(
-    () =>
-      computeSpendingInsights(
-        state.receipts,
-        state.items,
-        state.usageLog,
-        todayIso,
-        state.settings.defaultCurrency,
-        insightsCurrency
-      ),
-    [state.receipts, state.items, state.usageLog, todayIso, state.settings.defaultCurrency, insightsCurrency]
-  );
+  const insights = useMemo(() => {
+    if (activeTab !== 'insights') return null;
+    return computeSpendingInsights(
+      state.receipts,
+      state.items,
+      state.usageLog,
+      todayIso,
+      state.settings.defaultCurrency,
+      insightsCurrency
+    );
+  }, [
+    activeTab,
+    state.receipts,
+    state.items,
+    state.usageLog,
+    todayIso,
+    state.settings.defaultCurrency,
+    insightsCurrency,
+  ]);
 
   // Handlers
   const handleAdjustQuantity = (
@@ -284,7 +326,10 @@ export default function FridgeKeeperApp() {
         item.id === entry.itemId
           ? {
               ...item,
-              quantity: Math.round((item.quantity + entry.amountUsed) * 1000) / 1000,
+              quantity: Math.min(
+                item.initialQuantity,
+                roundQty(item.quantity + entry.amountUsed)
+              ),
             }
           : item
       ),
@@ -312,6 +357,27 @@ export default function FridgeKeeperApp() {
   const shoppingBadgeCount =
     autoShoppingEntries.filter((e) => !e.checked).length +
     state.manualShoppingList.filter((m) => !m.checked).length;
+
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F6F8F9]">
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+            <span className="text-lg font-extrabold tracking-tight text-slate-900 font-display">
+              FridgeKeeper
+            </span>
+          </div>
+        </header>
+        <main className="flex-1 flex items-center justify-center p-6">
+          <p role="status" className="text-sm font-medium text-slate-600">
+            Loading kitchen...
+          </p>
+        </main>
+      </div>
+    );
+  }
+
+  const hasActiveFilter = stockFilter !== 'all' || searchQuery.trim().length > 0;
 
   return (
     <div className="min-h-screen flex flex-col pb-16 md:pb-0">
@@ -373,6 +439,25 @@ export default function FridgeKeeperApp() {
 
       {/* MAIN VIEWPORT */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+        {storageWarning && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs sm:text-sm text-red-900"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>{storageWarning}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStorageWarning(null)}
+              className="text-xs font-semibold text-red-800 hover:text-red-950 whitespace-nowrap"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {activeTab === 'kitchen' && (
           <>
             {/* Compact Hero & Live Inventory Summary */}
@@ -550,6 +635,26 @@ export default function FridgeKeeperApp() {
               </div>
             )}
 
+            {/* Empty Search/Filter Result Notice */}
+            {state.items.length > 0 && hasActiveFilter && filteredItems.length === 0 && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white border border-slate-200 px-4 py-3 text-sm text-slate-700"
+              >
+                <span>No items match your current search or filter.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockFilter('all');
+                    setSearchQuery('');
+                  }}
+                  className="text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2 whitespace-nowrap"
+                >
+                  Reset filters
+                </button>
+              </div>
+            )}
+
             {/* ILLUSTRATED FRIDGE & WOODEN CABINET */}
             <VisualKitchen
               items={filteredItems}
@@ -606,7 +711,7 @@ export default function FridgeKeeperApp() {
           />
         )}
 
-        {activeTab === 'insights' && (
+        {activeTab === 'insights' && insights && (
           <InsightsDashboard
             insights={insights}
             selectedCurrency={insightsCurrency}
@@ -685,7 +790,6 @@ export default function FridgeKeeperApp() {
               items: [...imported, ...prev.items],
             }))
           }
-          onResetDemo={() => setState(createSeedState())}
           onClearAll={() =>
             setState((prev) => ({
               ...prev,

@@ -28,6 +28,7 @@ export default function ShoppingListView({
   const [newName, setNewName] = useState('');
   const [newQty, setNewQty] = useState('1 pack');
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,12 +48,13 @@ export default function ShoppingListView({
         .map((m) => `- ${m.name} (${m.quantityLabel})`),
     ];
     if (lines.length === 0) return;
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard unavailable in restricted context
+      setCopyError('Could not copy to clipboard. Check browser clipboard permissions.');
     }
   };
 
@@ -73,15 +75,22 @@ export default function ShoppingListView({
             </span>
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleCopy}
-          disabled={remainingToBuy === 0}
-          className="min-h-[42px] px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-        >
-          {copied ? <Check className="w-4 h-4 text-teal-600" /> : <Copy className="w-4 h-4" />}
-          {copied ? 'Copied list' : 'Copy list'}
-        </button>
+        <div className="flex flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={handleCopy}
+            disabled={remainingToBuy === 0}
+            className="min-h-[42px] px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+          >
+            {copied ? <Check className="w-4 h-4 text-teal-600" /> : <Copy className="w-4 h-4" />}
+            {copied ? 'Copied list' : 'Copy list'}
+          </button>
+          {copyError && (
+            <p role="alert" className="text-xs text-red-700 font-medium">
+              {copyError}
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

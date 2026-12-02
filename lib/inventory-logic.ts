@@ -75,11 +75,51 @@ export const LANGUAGE_LABELS: Record<string, string> = {
   th: 'Thai',
 };
 
+export const DEFAULT_CURRENCY = 'MYR';
+
+export const SUPPORTED_CURRENCIES = [
+  'MYR',
+  'USD',
+  'VND',
+  'JPY',
+  'THB',
+  'CNY',
+  'SGD',
+  'EUR',
+  'GBP',
+] as const;
+
+export const ZERO_DECIMAL_CURRENCIES = new Set(['VND', 'JPY', 'KRW', 'IDR']);
+
 export const VALID_UNITS: GroceryUnit[] = ['pcs', 'kg', 'g', 'L', 'ml', 'pack'];
 export const VALID_LOCATIONS: StorageLocation[] = ['FRIDGE', 'FREEZER', 'CABINET'];
 export const VALID_CATEGORIES: FoodCategory[] = Object.keys(
   DEFAULT_SHELF_LIFE_DAYS
 ) as FoodCategory[];
+
+export const VALID_SHELF_ZONES_BY_LOCATION: Record<StorageLocation, readonly ShelfZone[]> = {
+  FREEZER: ['freezer'],
+  FRIDGE: ['fridge_top', 'fridge_mid', 'fridge_crisper', 'fridge_door'],
+  CABINET: ['cabinet_top', 'cabinet_mid', 'cabinet_bottom'],
+};
+
+export function createEmptyState(
+  defaultCurrency: string = DEFAULT_CURRENCY
+): FridgeKeeperState {
+  return {
+    version: 1,
+    items: [],
+    receipts: [],
+    usageLog: [],
+    manualShoppingList: [],
+    checkedAutoShoppingIds: [],
+    settings: {
+      iconStyle: 'illustrated',
+      defaultCurrency,
+      shelfLifeOverrides: {},
+    },
+  };
+}
 
 export function getTodayIso(now: Date = new Date()): string {
   const year = now.getFullYear();
@@ -463,7 +503,7 @@ export function classifyItemHeuristic(
 export function reconcileReceiptTotal(
   items: Array<{ lineTotal: number }>,
   receiptTotal: number,
-  currency: string = 'USD'
+  currency: string = DEFAULT_CURRENCY
 ): {
   itemsSum: number;
   receiptTotal: number;
@@ -475,7 +515,7 @@ export function reconcileReceiptTotal(
   );
   const safeReceiptTotal = roundMoney(Number.isFinite(receiptTotal) ? receiptTotal : 0);
   const difference = roundMoney(safeReceiptTotal - itemsSum);
-  const tolerance = ['VND', 'JPY', 'KRW', 'IDR'].includes(currency.toUpperCase()) ? 1 : 0.05;
+  const tolerance = ZERO_DECIMAL_CURRENCIES.has(currency.toUpperCase()) ? 1 : 0.05;
   return {
     itemsSum,
     receiptTotal: safeReceiptTotal,
@@ -492,9 +532,9 @@ export function roundQty(val: number): number {
   return Math.round(val * 1000) / 1000;
 }
 
-export function formatMoney(amount: number, currency: string = 'USD'): string {
-  const code = (currency || 'USD').toUpperCase();
-  const zeroDecimal = ['VND', 'JPY', 'KRW', 'IDR'].includes(code);
+export function formatMoney(amount: number, currency: string = DEFAULT_CURRENCY): string {
+  const code = (currency || DEFAULT_CURRENCY).toUpperCase();
+  const zeroDecimal = ZERO_DECIMAL_CURRENCIES.has(code);
   const formatted = amount.toLocaleString('en-US', {
     minimumFractionDigits: zeroDecimal ? 0 : 2,
     maximumFractionDigits: zeroDecimal ? 0 : 2,
@@ -782,7 +822,7 @@ export function computeSpendingInsights(
   items: InventoryItem[],
   usageLog: UsageLogEntry[],
   todayIso: string,
-  defaultCurrency: string = 'USD',
+  defaultCurrency: string = DEFAULT_CURRENCY,
   selectedCurrency?: string
 ): SpendingInsights {
   // Determine available & dominant currency
@@ -899,13 +939,15 @@ export function computeSpendingInsights(
       percentage: totalCatSpend > 0 ? Math.round((amount / totalCatSpend) * 1000) / 10 : 0,
     }));
 
-  // Most-used items & depletion rate
+  // Most-used items & depletion rate grouped by itemId + compatible unit family
+  const unitFamily = (u: GroceryUnit) =>
+    u === 'g' || u === 'kg' ? 'mass' : u === 'ml' || u === 'L' ? 'vol' : u;
   const usageByItem = new Map<
     string,
     { itemId: string; itemName: string; unit: GroceryUnit; totalUsed: number; usageCount: number; earliestDate: string }
   >();
   for (const entry of usageLog) {
-    const key = entry.itemName.toLowerCase();
+    const key = `${entry.itemId || entry.itemName.toLowerCase()}::${unitFamily(entry.unit)}`;
     const existing = usageByItem.get(key);
     if (!existing) {
       usageByItem.set(key, {
@@ -974,21 +1016,38 @@ export function parseImportedJsonState(raw: string): {
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) {
       return { ok: false, error: 'Invalid FridgeKeeper JSON file: missing items array.' };
     }
+    const today = getTodayIso();
+    const nowIso = new Date().toISOString();
+
     const sanitizedItems: InventoryItem[] = parsed.items
       .filter((i): i is InventoryItem => Boolean(i && typeof i === 'object' && (i.englishName || i.originalName)))
       .map((item, idx) => {
         const originalName = String(item.originalName || item.englishName || `Item ${idx + 1}`).slice(0, 120);
         const englishName = String(item.englishName || originalName).slice(0, 120);
-        const fallback = classifyItemHeuristic(originalName, englishName);
-        const location: StorageLocation = VALID_LOCATIONS.includes(item.location)
-          ? item.location
-          : fallback.location;
-        const category: FoodCategory = VALID_CATEGORIES.includes(item.category)
-          ? item.category
-          : fallback.category;
+
+        const hasValidLoc = VALID_LOCATIONS.includes(item.location);
+        const hasValidCat = VALID_CATEGORIES.includes(item.category);
+        const hasIconKey = typeof item.iconKey === 'string' && item.iconKey.length > 0;
+        const hasEmoji = typeof item.emoji === 'string' && item.emoji.trim().length > 0;
+        const hasShelfLife = Number.isFinite(Number(item.shelfLifeDays)) && Number(item.shelfLifeDays) >= 1;
+
+        // Only run keyword heuristic when at least one stored field is missing/invalid (D6)
+        const fallback =
+          hasValidLoc && hasValidCat && hasIconKey && hasEmoji && hasShelfLife
+            ? null
+            : classifyItemHeuristic(originalName, englishName);
+
+        const location: StorageLocation = hasValidLoc ? item.location : fallback!.location;
+        const category: FoodCategory = hasValidCat ? item.category : fallback!.category;
         const unit: GroceryUnit = VALID_UNITS.includes(item.unit) ? item.unit : 'pcs';
         const initialQuantity = Math.max(0.01, Number(item.initialQuantity) || Number(item.quantity) || 1);
         const quantity = Math.max(0, Number.isFinite(Number(item.quantity)) ? Number(item.quantity) : initialQuantity);
+        const savedZone = item.shelfZone;
+        const shelfZone: ShelfZone =
+          savedZone && VALID_SHELF_ZONES_BY_LOCATION[location].includes(savedZone)
+            ? savedZone
+            : assignShelfZone(location, category);
+
         return {
           id: String(item.id || `imp-${Date.now()}-${idx}`),
           receiptId: item.receiptId ? String(item.receiptId) : undefined,
@@ -1000,40 +1059,132 @@ export function parseImportedJsonState(raw: string): {
           unit,
           unitPrice: roundMoney(Math.max(0, Number(item.unitPrice) || 0)),
           lineTotal: roundMoney(Math.max(0, Number(item.lineTotal) || 0)),
-          currency: String(item.currency || 'USD').slice(0, 8).toUpperCase(),
+          currency: String(item.currency || DEFAULT_CURRENCY).slice(0, 8).toUpperCase(),
           location,
-          shelfZone: assignShelfZone(location, category),
+          shelfZone,
           category,
-          iconKey: item.iconKey || fallback.iconKey,
-          emoji: String(item.emoji || fallback.emoji).slice(0, 8),
+          iconKey: hasIconKey ? item.iconKey : fallback!.iconKey,
+          emoji: String(hasEmoji ? item.emoji : fallback!.emoji).slice(0, 8),
           purchaseDate: /^\d{4}-\d{2}-\d{2}$/.test(String(item.purchaseDate))
             ? String(item.purchaseDate)
-            : getTodayIso(),
-          shelfLifeDays: Math.max(1, Number(item.shelfLifeDays) || fallback.shelfLifeDays),
+            : today,
+          shelfLifeDays: Math.max(1, Number(item.shelfLifeDays) || fallback!.shelfLifeDays),
           storeName: item.storeName ? String(item.storeName).slice(0, 80) : undefined,
-          addedAt: String(item.addedAt || new Date().toISOString()),
+          addedAt: String(item.addedAt || nowIso),
         };
       });
 
+    const rawOverrides = parsed.settings?.shelfLifeOverrides;
+    const shelfLifeOverrides: Partial<Record<FoodCategory, number>> = {};
+    if (rawOverrides && typeof rawOverrides === 'object') {
+      for (const cat of VALID_CATEGORIES) {
+        const val = Number((rawOverrides as Record<string, unknown>)[cat]);
+        if (Number.isFinite(val) && val >= 1 && val <= 1825) {
+          shelfLifeOverrides[cat] = Math.round(val);
+        }
+      }
+    }
+
     const settings: AppSettings = {
       iconStyle: parsed.settings?.iconStyle === 'emoji' ? 'emoji' : 'illustrated',
-      defaultCurrency: String(parsed.settings?.defaultCurrency || 'USD').slice(0, 8).toUpperCase(),
-      shelfLifeOverrides: parsed.settings?.shelfLifeOverrides ?? {},
+      defaultCurrency: String(parsed.settings?.defaultCurrency || DEFAULT_CURRENCY)
+        .slice(0, 8)
+        .toUpperCase(),
+      shelfLifeOverrides,
     };
+
+    const sanitizedReceipts: ReceiptRecord[] = Array.isArray(parsed.receipts)
+      ? parsed.receipts
+          .filter((r): r is ReceiptRecord => Boolean(r && typeof r === 'object'))
+          .map((r, idx) => {
+            const rawLines = Array.isArray(r.items) ? r.items : [];
+            const lines = rawLines
+              .filter((l): l is ReceiptRecord['items'][number] => Boolean(l && typeof l === 'object'))
+              .map((l) => {
+                const orig = String(l.originalName || l.englishName || 'Item').slice(0, 120);
+                const eng = String(l.englishName || orig).slice(0, 120);
+                const cat: FoodCategory = VALID_CATEGORIES.includes(l.category) ? l.category : 'other';
+                const loc: StorageLocation = VALID_LOCATIONS.includes(l.location) ? l.location : 'CABINET';
+                const unit: GroceryUnit = VALID_UNITS.includes(l.unit) ? l.unit : 'pcs';
+                return {
+                  originalName: orig,
+                  englishName: eng,
+                  quantity: roundQty(Math.max(0, Number(l.quantity) || 0)),
+                  unit,
+                  unitPrice: roundMoney(Math.max(0, Number(l.unitPrice) || 0)),
+                  lineTotal: roundMoney(Math.max(0, Number(l.lineTotal) || 0)),
+                  category: cat,
+                  location: loc,
+                };
+              });
+            const itemsSum = roundMoney(lines.reduce((acc, l) => acc + l.lineTotal, 0));
+            const rawTotal = Number(r.receiptTotal);
+            const receiptTotal = roundMoney(
+              Number.isFinite(rawTotal) && rawTotal >= 0 ? rawTotal : itemsSum
+            );
+            const purchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(String(r.purchaseDate))
+              ? String(r.purchaseDate)
+              : today;
+            return {
+              id: String(r.id || `rcp-imp-${Date.now()}-${idx}`),
+              storeName: String(r.storeName || 'Grocery Store').slice(0, 100),
+              purchaseDate,
+              currency: String(r.currency || settings.defaultCurrency).slice(0, 8).toUpperCase(),
+              receiptTotal,
+              itemsSum,
+              detectedLanguage: String(r.detectedLanguage || 'en').slice(0, 10),
+              itemCount: lines.length,
+              items: lines,
+              createdAt: String(r.createdAt || nowIso),
+            };
+          })
+      : [];
+
+    const sanitizedUsageLog: UsageLogEntry[] = Array.isArray(parsed.usageLog)
+      ? parsed.usageLog
+          .filter(
+            (u): u is UsageLogEntry =>
+              Boolean(u && typeof u === 'object' && (u.itemName || u.itemId))
+          )
+          .map((u, idx) => ({
+            id: String(u.id || `use-imp-${Date.now()}-${idx}`),
+            itemId: String(u.itemId || `item-${idx}`),
+            itemName: String(u.itemName || 'Item').slice(0, 120),
+            amountUsed: roundQty(Math.max(0, Number(u.amountUsed) || 0)),
+            unit: VALID_UNITS.includes(u.unit) ? u.unit : 'pcs',
+            date: /^\d{4}-\d{2}-\d{2}$/.test(String(u.date)) ? String(u.date) : today,
+            timestamp: String(u.timestamp || nowIso),
+          }))
+      : [];
+
+    const sanitizedManualShopping = Array.isArray(parsed.manualShoppingList)
+      ? parsed.manualShoppingList
+          .filter((m): m is FridgeKeeperState['manualShoppingList'][number] =>
+            Boolean(m && typeof m === 'object' && typeof m.name === 'string' && m.name.trim())
+          )
+          .map((m, idx) => ({
+            id: String(m.id || `man-imp-${Date.now()}-${idx}`),
+            name: m.name.trim().slice(0, 120),
+            quantityLabel: String(m.quantityLabel || '1 pcs').slice(0, 40),
+            checked: Boolean(m.checked),
+          }))
+      : [];
+
+    const sanitizedCheckedIds = Array.isArray(parsed.checkedAutoShoppingIds)
+      ? parsed.checkedAutoShoppingIds.filter(
+          (id): id is string => typeof id === 'string' && id.length > 0
+        )
+      : [];
 
     return {
       ok: true,
       state: {
         version: 1,
         items: sanitizedItems,
-        receipts: Array.isArray(parsed.receipts) ? parsed.receipts : [],
-        usageLog: Array.isArray(parsed.usageLog) ? parsed.usageLog : [],
-        manualShoppingList: Array.isArray(parsed.manualShoppingList)
-          ? parsed.manualShoppingList
-          : [],
-        checkedAutoShoppingIds: Array.isArray(parsed.checkedAutoShoppingIds)
-          ? parsed.checkedAutoShoppingIds
-          : [],
+        receipts: sanitizedReceipts,
+        usageLog: sanitizedUsageLog,
+        manualShoppingList: sanitizedManualShopping,
+        checkedAutoShoppingIds: sanitizedCheckedIds,
         settings,
       },
     };
@@ -1043,12 +1194,13 @@ export function parseImportedJsonState(raw: string): {
 }
 
 function escapeCsvCell(value: string | number): string {
-  let str = String(value ?? '');
+  // Flatten embedded newlines so exported rows round-trip safely through line-based CSV parsing
+  let str = String(value ?? '').replace(/[\r\n]+/g, ' ');
   // Guard against spreadsheet formula injection
-  if (/^[=+\-@\t\r]/.test(str)) {
+  if (/^[=+\-@\t]/.test(str)) {
     str = `'${str}`;
   }
-  if (/[",\n\r]/.test(str)) {
+  if (/[",]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
@@ -1183,7 +1335,7 @@ export function parseImportedCsvItems(
       unit,
       unitPrice,
       lineTotal,
-      currency: (cleanCell(col('currency')) || 'USD').toUpperCase().slice(0, 8),
+      currency: (cleanCell(col('currency')) || DEFAULT_CURRENCY).toUpperCase().slice(0, 8),
       location,
       shelfZone: assignShelfZone(location, category),
       category,
@@ -1226,7 +1378,7 @@ export function createInventoryFromDraft(
     unit: line.unit,
     unitPrice: roundMoney(Math.max(0, line.unitPrice)),
     lineTotal: roundMoney(Math.max(0, line.lineTotal)),
-    currency: (draft.currency || 'USD').toUpperCase(),
+    currency: (draft.currency || DEFAULT_CURRENCY).toUpperCase(),
     location: line.location,
     shelfZone: assignShelfZone(line.location, line.category),
     category: line.category,
@@ -1243,7 +1395,7 @@ export function createInventoryFromDraft(
     id: receiptId,
     storeName: draft.storeName.trim() || 'Grocery Store',
     purchaseDate: draft.purchaseDate,
-    currency: (draft.currency || 'USD').toUpperCase(),
+    currency: (draft.currency || DEFAULT_CURRENCY).toUpperCase(),
     receiptTotal: roundMoney(draft.receiptTotal || itemsSum),
     itemsSum,
     detectedLanguage: draft.detectedLanguage || 'en',

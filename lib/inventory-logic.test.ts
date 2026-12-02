@@ -216,3 +216,110 @@ test('createInventoryFromDraft builds receipt record and assigns shelf zones', (
   assert.equal(newItems[0].shelfZone, assignShelfZone('FRIDGE', 'dairy'));
   assert.equal(newItems[1].shelfZone, assignShelfZone('CABINET', 'grains'));
 });
+
+test('parseImportedJsonState sanitizes malformed sub-arrays and preserves valid custom shelfZone', () => {
+  const raw = JSON.stringify({
+    items: [
+      {
+        id: 'item-1',
+        originalName: 'Fresh Milk',
+        englishName: 'Fresh Milk',
+        quantity: 1,
+        initialQuantity: 1,
+        unit: 'L',
+        location: 'FRIDGE',
+        shelfZone: 'fridge_door', // Custom shelf within FRIDGE (default for dairy is fridge_top)
+        category: 'dairy',
+        iconKey: 'milk',
+        emoji: '🥛',
+        shelfLifeDays: 7,
+      },
+      {
+        id: 'item-2',
+        originalName: 'Rice',
+        englishName: 'Rice',
+        quantity: 1,
+        initialQuantity: 1,
+        unit: 'kg',
+        location: 'CABINET',
+        shelfZone: 'freezer', // Invalid for CABINET -> should reset to cabinet_top
+        category: 'grains',
+      },
+    ],
+    receipts: [null, 'bad', { id: 'r1', items: [null, { originalName: 'Milk', lineTotal: 5 }] }],
+    usageLog: [null, 123, { itemName: 'Milk', amountUsed: 1, unit: 'bad_unit' }],
+    manualShoppingList: [null, { name: '' }, { name: 'Salt', checked: 1 }],
+    checkedAutoShoppingIds: [null, 42, 'item-1'],
+  });
+
+  const res = parseImportedJsonState(raw);
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.state.settings.defaultCurrency, 'MYR');
+    assert.equal(res.state.items[0].shelfZone, 'fridge_door');
+    assert.equal(res.state.items[1].shelfZone, 'cabinet_top');
+    assert.equal(res.state.receipts.length, 1);
+    assert.equal(res.state.receipts[0].items.length, 1);
+    assert.equal(res.state.usageLog.length, 1);
+    assert.equal(res.state.usageLog[0].unit, 'pcs');
+    assert.equal(res.state.manualShoppingList.length, 1);
+    assert.deepEqual(res.state.checkedAutoShoppingIds, ['item-1']);
+    // Must not crash computeSpendingInsights
+    const insights = computeSpendingInsights(
+      res.state.receipts,
+      res.state.items,
+      res.state.usageLog,
+      '2026-12-02'
+    );
+    assert.equal(insights.primaryCurrency, 'MYR');
+  }
+});
+
+test('CSV export flattens embedded newlines so rows round-trip safely', () => {
+  const seed = createSeedState(new Date('2026-12-01T12:00:00Z'));
+  const multilineItem: InventoryItem = {
+    ...seed.items[0],
+    originalName: 'Line1\nLine2',
+    englishName: 'Ice Cream\r\nTub',
+    storeName: 'Jaya\nGrocer',
+  };
+  const csv = exportInventoryToCsv([multilineItem]);
+  assert.equal(csv.split('\n').length, 2);
+  const parsed = parseImportedCsvItems(csv);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.items.length, 1);
+    assert.equal(parsed.items[0].originalName, 'Line1 Line2');
+    assert.equal(parsed.items[0].englishName, 'Ice Cream Tub');
+    assert.equal(parsed.items[0].storeName, 'Jaya Grocer');
+  }
+});
+
+test('computeSpendingInsights does not mix incompatible units in topUsedItems', () => {
+  const insights = computeSpendingInsights(
+    [],
+    [],
+    [
+      {
+        id: 'u1',
+        itemId: 'milk-pcs',
+        itemName: 'Milk',
+        amountUsed: 2,
+        unit: 'pcs',
+        date: '2026-12-01',
+        timestamp: '2026-12-01T08:00:00Z',
+      },
+      {
+        id: 'u2',
+        itemId: 'milk-liters',
+        itemName: 'Milk',
+        amountUsed: 1,
+        unit: 'L',
+        date: '2026-12-01',
+        timestamp: '2026-12-01T09:00:00Z',
+      },
+    ],
+    '2026-12-02'
+  );
+  assert.equal(insights.topUsedItems.length, 2);
+});

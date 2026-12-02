@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
-  RotateCcw,
   Trash2,
   Upload,
   X,
@@ -18,6 +17,7 @@ import {
   exportStateToJson,
   parseImportedCsvItems,
   parseImportedJsonState,
+  SUPPORTED_CURRENCIES,
 } from '@/lib/inventory-logic';
 
 interface SettingsModalProps {
@@ -26,7 +26,6 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onImportState: (nextState: FridgeKeeperState) => void;
   onImportCsvItems: (items: FridgeKeeperState['items']) => void;
-  onResetDemo: () => void;
   onClearAll: () => void;
 }
 
@@ -46,11 +45,20 @@ export default function SettingsModal({
   onUpdateSettings,
   onImportState,
   onImportCsvItems,
-  onResetDemo,
   onClearAll,
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [pendingJsonImport, setPendingJsonImport] = useState<FridgeKeeperState | null>(null);
+  const [shelfDrafts, setShelfDrafts] = useState<Partial<Record<FoodCategory, string>>>(() => {
+    const initial: Partial<Record<FoodCategory, string>> = {};
+    for (const cat of KEY_SHELF_LIFE_CATEGORIES) {
+      const override = state.settings.shelfLifeOverrides[cat];
+      initial[cat] = override !== undefined ? String(override) : '';
+    }
+    return initial;
+  });
 
   const triggerDownload = (content: string, filename: string, mime: string) => {
     const blob = new Blob([content], { type: mime });
@@ -96,7 +104,7 @@ export default function SettingsModal({
         onImportCsvItems(res.items);
         setStatusMsg({
           type: 'ok',
-          text: `Imported ${res.items.length} items from CSV into your kitchen.`,
+          text: `Added ${res.items.length} items from CSV into your kitchen.`,
         });
       } else {
         const res = parseImportedJsonState(text);
@@ -104,24 +112,36 @@ export default function SettingsModal({
           setStatusMsg({ type: 'err', text: res.error });
           return;
         }
-        onImportState(res.state);
-        setStatusMsg({
-          type: 'ok',
-          text: `Restored ${res.state.items.length} items from JSON backup.`,
-        });
+        setPendingJsonImport(res.state);
+        setStatusMsg(null);
       }
     };
     reader.readAsText(file);
   };
 
-  const handleShelfLifeChange = (cat: FoodCategory, value: string) => {
-    const num = Math.max(1, Math.min(1825, Math.round(Number(value) || DEFAULT_SHELF_LIFE_DAYS[cat])));
-    onUpdateSettings({
-      shelfLifeOverrides: {
-        ...state.settings.shelfLifeOverrides,
-        [cat]: num,
-      },
-    });
+  const commitShelfLifeOverride = (cat: FoodCategory) => {
+    const raw = (shelfDrafts[cat] ?? '').trim();
+    const nextOverrides = { ...state.settings.shelfLifeOverrides };
+
+    if (raw === '') {
+      if (nextOverrides[cat] === undefined) return;
+      delete nextOverrides[cat];
+      onUpdateSettings({ shelfLifeOverrides: nextOverrides });
+      return;
+    }
+
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      const prev = state.settings.shelfLifeOverrides[cat];
+      setShelfDrafts((d) => ({ ...d, [cat]: prev !== undefined ? String(prev) : '' }));
+      return;
+    }
+
+    const clamped = Math.max(1, Math.min(1825, Math.round(parsed)));
+    setShelfDrafts((d) => ({ ...d, [cat]: String(clamped) }));
+    if (nextOverrides[cat] === clamped) return;
+    nextOverrides[cat] = clamped;
+    onUpdateSettings({ shelfLifeOverrides: nextOverrides });
   };
 
   return (
@@ -220,7 +240,7 @@ export default function SettingsModal({
                 onChange={(e) => onUpdateSettings({ defaultCurrency: e.target.value })}
                 className="min-h-[38px] px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg"
               >
-                {['USD', 'MYR', 'VND', 'JPY', 'THB', 'CNY', 'SGD', 'EUR', 'GBP'].map((c) => (
+                {SUPPORTED_CURRENCIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -233,7 +253,8 @@ export default function SettingsModal({
           <div className="space-y-3 pt-4 border-t border-slate-100">
             <h3 className="text-sm font-bold text-slate-900">Export &amp; Import Inventory</h3>
             <p className="text-xs text-slate-500">
-              Back up your fridge, cabinet, receipts, and usage log as JSON, or export items to CSV.
+              Back up your kitchen as JSON, or export items to CSV. Importing JSON replaces all
+              current items, receipts, and logs; importing CSV adds items to your existing kitchen.
             </p>
             <div className="flex flex-wrap gap-2.5">
               <button
@@ -258,7 +279,7 @@ export default function SettingsModal({
                 className="min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
               >
                 <Upload className="w-3.5 h-3.5" />
-                Import JSON / CSV
+                Import JSON (replace) / CSV (add)
               </button>
               <input
                 ref={fileInputRef}
@@ -271,11 +292,53 @@ export default function SettingsModal({
                 }}
               />
             </div>
+
+            {pendingJsonImport && (
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2.5"
+              >
+                <p className="font-semibold">
+                  Replace the entire kitchen with {pendingJsonImport.items.length} items and{' '}
+                  {pendingJsonImport.receipts.length} receipts from this JSON file? Export JSON
+                  first if you want a backup of current data.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onImportState(pendingJsonImport);
+                      setStatusMsg({
+                        type: 'ok',
+                        text: `Restored ${pendingJsonImport.items.length} items from JSON backup.`,
+                      });
+                      setPendingJsonImport(null);
+                    }}
+                    className="min-h-[40px] px-3.5 py-1.5 font-semibold rounded-lg bg-amber-900 text-white hover:bg-amber-950 transition-colors"
+                  >
+                    Confirm replace
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingJsonImport(null)}
+                    className="min-h-[40px] px-3.5 py-1.5 font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Default Shelf-Life Days */}
-          <div className="space-y-3 pt-4 border-t border-slate-100">
-            <h3 className="text-sm font-bold text-slate-900">Expiry Alert Estimates (Days)</h3>
+          <div className="space-y-2.5 pt-4 border-t border-slate-100">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Expiry Alert Overrides (Days)</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Leave empty to use each item&apos;s own estimate. Enter a number to override all
+                items in that category; clear the box to remove the override.
+              </p>
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {KEY_SHELF_LIFE_CATEGORIES.map((cat) => (
                 <label
@@ -289,10 +352,17 @@ export default function SettingsModal({
                     type="number"
                     min={1}
                     max={1825}
-                    value={
-                      state.settings.shelfLifeOverrides[cat] ?? DEFAULT_SHELF_LIFE_DAYS[cat]
+                    placeholder={`Default ${DEFAULT_SHELF_LIFE_DAYS[cat]}d`}
+                    value={shelfDrafts[cat] ?? ''}
+                    onChange={(e) =>
+                      setShelfDrafts((d) => ({ ...d, [cat]: e.target.value }))
                     }
-                    onChange={(e) => handleShelfLifeChange(cat, e.target.value)}
+                    onBlur={() => commitShelfLifeOverride(cat)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.currentTarget.blur();
+                      }
+                    }}
                     className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-md"
                   />
                 </label>
@@ -303,30 +373,51 @@ export default function SettingsModal({
           {/* Data Reset */}
           <div className="space-y-2.5 pt-4 border-t border-slate-100">
             <h3 className="text-sm font-bold text-slate-900">Kitchen Data Reset</h3>
-            <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onResetDemo();
-                  setStatusMsg({ type: 'ok', text: 'Reloaded sample demo kitchen.' });
-                }}
-                className="min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5"
+            {confirmClear ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900 space-y-2.5"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Load Demo Kitchen
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClearAll();
-                  setStatusMsg({ type: 'ok', text: 'Cleared all inventory items and receipts.' });
-                }}
-                className="min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Clear Kitchen
-              </button>
-            </div>
+                <p className="font-semibold">
+                  Clear all items, receipts, and usage history? Export JSON first if you want a
+                  backup.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearAll();
+                      setConfirmClear(false);
+                      setStatusMsg({
+                        type: 'ok',
+                        text: 'Cleared all inventory items, receipts, and usage logs.',
+                      });
+                    }}
+                    className="min-h-[40px] px-3.5 py-1.5 font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
+                  >
+                    Confirm clear kitchen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="min-h-[40px] px-3.5 py-1.5 font-semibold rounded-lg border border-red-200 bg-white text-red-900 hover:bg-red-100 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear Kitchen
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
