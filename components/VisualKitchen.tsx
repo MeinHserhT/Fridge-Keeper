@@ -1,0 +1,484 @@
+'use client';
+
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { AlertTriangle, Clock, Snowflake, Sparkles } from 'lucide-react';
+import type { FoodCategory, InventoryItem, ShelfZone, StorageLocation } from '@/lib/types';
+import {
+  formatMoney,
+  formatQuantityBadge,
+  getItemAlertStatus,
+} from '@/lib/inventory-logic';
+import FoodIllustration from './FoodIllustration';
+
+interface VisualKitchenProps {
+  items: InventoryItem[];
+  todayIso: string;
+  iconStyle: 'illustrated' | 'emoji';
+  useTodayMode: boolean;
+  newlyAddedIds: string[];
+  recentFeedback: Record<string, string>;
+  mobilePane: 'all' | 'fridge' | 'cabinet';
+  shelfLifeOverrides?: Partial<Record<FoodCategory, number>>;
+  onSelectItem: (item: InventoryItem) => void;
+  onQuickUseTap: (item: InventoryItem) => void;
+  onDropMoveItem: (itemId: string, location: StorageLocation, targetZone?: ShelfZone) => void;
+}
+
+export default function VisualKitchen({
+  items,
+  todayIso,
+  iconStyle,
+  useTodayMode,
+  newlyAddedIds,
+  recentFeedback,
+  mobilePane,
+  shelfLifeOverrides,
+  onSelectItem,
+  onQuickUseTap,
+  onDropMoveItem,
+}: VisualKitchenProps) {
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverZone, setDragOverZone] = useState<string | null>(null);
+  const [hoveredItem, setHoveredItem] = useState<InventoryItem | null>(null);
+
+  const byZone = (zone: ShelfZone) => items.filter((i) => i.shelfZone === zone);
+
+  // Split door items cleanly across 3 door racks without overlapping
+  const doorItems = byZone('fridge_door');
+  const doorRack1 = doorItems.filter((_, idx) => idx % 3 === 0);
+  const doorRack2 = doorItems.filter((_, idx) => idx % 3 === 1);
+  const doorRack3 = doorItems.filter((_, idx) => idx % 3 === 2);
+
+  const handleDragStart = (e: React.DragEvent, itemId: string) => {
+    setDraggedId(itemId);
+    e.dataTransfer.setData('text/plain', itemId);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragOverZone = (e: React.DragEvent, zoneKey: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverZone !== zoneKey) setDragOverZone(zoneKey);
+  };
+
+  const handleDropZone = (
+    e: React.DragEvent,
+    location: StorageLocation,
+    shelfZone: ShelfZone
+  ) => {
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/plain') || draggedId;
+    setDraggedId(null);
+    setDragOverZone(null);
+    if (id) {
+      onDropMoveItem(id, location, shelfZone);
+    }
+  };
+
+  const renderShelfTile = (item: InventoryItem, compact = false) => {
+    const alert = getItemAlertStatus(item, todayIso, shelfLifeOverrides);
+    const isNew = newlyAddedIds.includes(item.id);
+    const feedback = recentFeedback[item.id];
+    const badgeText = formatQuantityBadge(item.quantity, item.unit);
+    const isTranslated =
+      item.originalName.trim().toLowerCase() !== item.englishName.trim().toLowerCase();
+
+    return (
+      <motion.div
+        key={item.id}
+        layout
+        initial={isNew ? { opacity: 0, y: -26, scale: 0.78 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+        draggable
+        onDragStart={(e) => handleDragStart(e as unknown as React.DragEvent, item.id)}
+        onDragEnd={() => {
+          setDraggedId(null);
+          setDragOverZone(null);
+        }}
+        className="relative group"
+      >
+        <button
+          type="button"
+          onClick={() => (useTodayMode ? onQuickUseTap(item) : onSelectItem(item))}
+          onMouseEnter={() => setHoveredItem(item)}
+          onMouseLeave={() => setHoveredItem((curr) => (curr?.id === item.id ? null : curr))}
+          onFocus={() => setHoveredItem(item)}
+          onBlur={() => setHoveredItem((curr) => (curr?.id === item.id ? null : curr))}
+          aria-label={`${item.englishName}, ${badgeText} remaining${
+            useTodayMode ? ', tap to log daily use' : ', open details'
+          }`}
+          className={`relative flex flex-col items-center justify-end rounded-xl transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 select-none ${
+            compact ? 'w-[84px] min-h-[84px] px-1 pt-4 pb-1.5' : 'w-[96px] min-h-[96px] px-1.5 pt-4 pb-1.5'
+          } ${
+            alert.isDepleted
+              ? 'opacity-45 grayscale hover:opacity-70 bg-white/40'
+              : useTodayMode
+                ? 'hover:-translate-y-1 active:scale-95 hover:bg-teal-50/90 ring-1 ring-teal-500/30 bg-white/75'
+                : 'hover:-translate-y-1 hover:bg-white/85 bg-white/50'
+          } ${isNew ? 'ring-2 ring-teal-500 shadow-md bg-teal-50/80' : ''}`}
+        >
+          {/* Quantity Badge (explicitly requested) */}
+          <span
+            className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums leading-none border ${
+              alert.isDepleted
+                ? 'bg-slate-200 text-slate-600 border-slate-300'
+                : alert.isLowStock
+                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                  : 'bg-slate-900 text-white border-slate-900'
+            }`}
+          >
+            {badgeText}
+          </span>
+
+          {/* Expiry Warning Indicator */}
+          {!alert.isDepleted && alert.expiryStatus !== 'fresh' && (
+            <span
+              title={
+                alert.expiryStatus === 'expired'
+                  ? 'Past estimated shelf life'
+                  : `Est. ${alert.daysUntilExpiry}d left`
+              }
+              className={`absolute top-1 left-1 w-4 h-4 rounded-full flex items-center justify-center ${
+                alert.expiryStatus === 'expired'
+                  ? 'bg-red-600 text-white'
+                  : 'bg-amber-500 text-white'
+              }`}
+            >
+              {alert.expiryStatus === 'expired' ? (
+                <AlertTriangle className="w-2.5 h-2.5" />
+              ) : (
+                <Clock className="w-2.5 h-2.5" />
+              )}
+            </span>
+          )}
+
+          {/* Cartoon Illustration or Emoji */}
+          <FoodIllustration
+            iconKey={item.iconKey}
+            emoji={item.emoji}
+            mode={iconStyle}
+            size={compact ? 36 : 42}
+          />
+
+          {/* Compact 2-line item name */}
+          <span className="mt-1 w-full text-[10.5px] font-semibold text-slate-800 leading-tight line-clamp-2 text-center">
+            {item.englishName}
+          </span>
+        </button>
+
+        {/* Floating "-200g" Feedback Pop when tapped in Use Today mode */}
+        <AnimatePresence>
+          {feedback && (
+            <motion.span
+              initial={{ opacity: 0, y: 4, scale: 0.85 }}
+              animate={{ opacity: 1, y: -18, scale: 1 }}
+              exit={{ opacity: 0, y: -30 }}
+              transition={{ duration: 0.35 }}
+              className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-md bg-teal-700 text-white text-[11px] font-bold font-mono tabular-nums whitespace-nowrap shadow"
+            >
+              {feedback}
+            </motion.span>
+          )}
+        </AnimatePresence>
+
+        {/* Desktop Hover Detail Tooltip */}
+        {hoveredItem?.id === item.id && (
+          <div
+            role="tooltip"
+            className="hidden lg:block pointer-events-none absolute z-40 bottom-full left-1/2 -translate-x-1/2 mb-2 w-56 rounded-xl bg-slate-900 text-white p-3 shadow-xl border border-slate-700 text-left"
+          >
+            <p className="text-xs font-bold leading-snug">{item.englishName}</p>
+            {isTranslated && (
+              <p className="text-[11px] text-slate-300 truncate">{item.originalName}</p>
+            )}
+            <div className="mt-2 pt-2 border-t border-slate-700/80 grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-slate-200">
+              <span>Left: {badgeText}</span>
+              <span>{formatMoney(item.lineTotal, item.currency)}</span>
+              <span>Bought: {item.purchaseDate}</span>
+              <span>{alert.daysSincePurchase === 0 ? 'Today' : `${alert.daysSincePurchase}d ago`}</span>
+            </div>
+            {!alert.isDepleted && alert.expiryStatus !== 'fresh' && (
+              <p className="mt-1.5 text-[11px] font-medium text-amber-300">
+                {alert.expiryStatus === 'expired'
+                  ? `Past est. shelf life (${Math.abs(alert.daysUntilExpiry)}d)`
+                  : `Est. ${alert.daysUntilExpiry}d left`}
+              </p>
+            )}
+          </div>
+        )}
+      </motion.div>
+    );
+  };
+
+  const renderEmptyShelfHint = (text: string) => (
+    <p className="text-xs text-slate-400 italic py-4 px-2 select-none">{text}</p>
+  );
+
+  const showFridge = mobilePane === 'all' || mobilePane === 'fridge';
+  const showCabinet = mobilePane === 'all' || mobilePane === 'cabinet';
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      {/* LEFT: ILLUSTRATED OPEN-DOOR FRIDGE (FREEZER + 3 SHELVES + CRISPER + DOOR SHELVES) */}
+      {showFridge && (
+        <section
+          aria-label="Virtual Fridge and Freezer"
+          data-testid="visual-fridge"
+          className={`${showCabinet ? 'lg:col-span-7' : 'lg:col-span-12'} flex flex-col`}
+        >
+          <div className="flex items-center justify-between mb-2.5 px-1">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Fridge &amp; Freezer</h2>
+              <p className="text-xs text-slate-500">
+                {items.filter((i) => i.location === 'FRIDGE' || i.location === 'FREEZER').length}{' '}
+                items · Drag items onto any shelf to move
+              </p>
+            </div>
+            {useTodayMode && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800">
+                <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+                Tap any item to log use
+              </span>
+            )}
+          </div>
+
+          {/* Flat Cartoon Appliance Shell + Open Door Side-by-Side */}
+          <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-0">
+            {/* MAIN FRIDGE BODY */}
+            <div className="sm:col-span-8 bg-[#F8FAFC] border-[3px] border-slate-800 rounded-t-[26px] rounded-b-[20px] sm:rounded-tr-none sm:rounded-br-none shadow-[0_10px_0_#CBD5E1] flex flex-col overflow-hidden">
+              {/* TOP FREEZER COMPARTMENT */}
+              <div
+                onDragOver={(e) => handleDragOverZone(e, 'freezer')}
+                onDragLeave={() => setDragOverZone(null)}
+                onDrop={(e) => handleDropZone(e, 'FREEZER', 'freezer')}
+                data-testid="zone-freezer"
+                className={`p-3.5 bg-gradient-to-b from-[#DCEFFE] to-[#EBF6FF] border-b-[4px] border-slate-800 transition-colors ${
+                  dragOverZone === 'freezer' ? 'ring-4 ring-inset ring-sky-500 bg-sky-100' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
+                    <Snowflake className="w-3.5 h-3.5 text-sky-600" />
+                    Freezer
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums text-sky-700">-18°C</span>
+                </div>
+                <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-300/90">
+                  {byZone('freezer').length > 0
+                    ? byZone('freezer').map((item) => renderShelfTile(item))
+                    : renderEmptyShelfHint('Drop frozen food or ice cream here')}
+                </div>
+              </div>
+
+              {/* MAIN FRIDGE COMPARTMENT (3 Shelves + Crisper) */}
+              <div className="flex-1 bg-gradient-to-b from-[#F3FAFF] to-[#FFFFFF] p-3.5 flex flex-col justify-between gap-3">
+                {/* Interior Top LED Bar */}
+                <div className="flex items-center justify-between">
+                  <div className="h-1.5 w-24 rounded-full bg-sky-200/90" aria-hidden="true" />
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                    Fridge · 4°C
+                  </span>
+                </div>
+
+                {/* Shelf 1: Dairy & Ready-to-eat */}
+                <div
+                  onDragOver={(e) => handleDragOverZone(e, 'fridge_top')}
+                  onDragLeave={() => setDragOverZone(null)}
+                  onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_top')}
+                  data-testid="zone-fridge-top"
+                  className={`rounded-lg p-1.5 transition-colors ${
+                    dragOverZone === 'fridge_top' ? 'ring-2 ring-teal-500 bg-teal-50/70' : ''
+                  }`}
+                >
+                  <p className="text-[11px] font-semibold text-slate-500 mb-1">
+                    Top Shelf · Dairy &amp; Chilled
+                  </p>
+                  <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_0_rgba(14,165,233,0.12)]">
+                    {byZone('fridge_top').length > 0
+                      ? byZone('fridge_top').map((item) => renderShelfTile(item))
+                      : renderEmptyShelfHint('Milk, yogurt, cheese')}
+                  </div>
+                </div>
+
+                {/* Shelf 2: Meat & Seafood */}
+                <div
+                  onDragOver={(e) => handleDragOverZone(e, 'fridge_mid')}
+                  onDragLeave={() => setDragOverZone(null)}
+                  onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_mid')}
+                  data-testid="zone-fridge-mid"
+                  className={`rounded-lg p-1.5 transition-colors ${
+                    dragOverZone === 'fridge_mid' ? 'ring-2 ring-teal-500 bg-teal-50/70' : ''
+                  }`}
+                >
+                  <p className="text-[11px] font-semibold text-slate-500 mb-1">
+                    Middle Shelf · Meat &amp; Seafood
+                  </p>
+                  <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_0_rgba(14,165,233,0.12)]">
+                    {byZone('fridge_mid').length > 0
+                      ? byZone('fridge_mid').map((item) => renderShelfTile(item))
+                      : renderEmptyShelfHint('Chicken, beef, fish')}
+                  </div>
+                </div>
+
+                {/* Shelf 3: Crisper Drawer (Fresh Produce) */}
+                <div
+                  onDragOver={(e) => handleDragOverZone(e, 'fridge_crisper')}
+                  onDragLeave={() => setDragOverZone(null)}
+                  onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_crisper')}
+                  data-testid="zone-fridge-crisper"
+                  className={`rounded-xl bg-emerald-50/75 border-2 border-emerald-200 p-2.5 transition-colors ${
+                    dragOverZone === 'fridge_crisper' ? 'ring-2 ring-teal-500 bg-emerald-100/80' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <p className="text-[11px] font-semibold text-emerald-900">
+                      Crisper Drawer · Fresh Veg &amp; Fruit
+                    </p>
+                    <div
+                      className="w-10 h-1.5 rounded-full bg-emerald-300"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div className="min-h-[96px] flex flex-wrap items-end gap-2">
+                    {byZone('fridge_crisper').length > 0
+                      ? byZone('fridge_crisper').map((item) => renderShelfTile(item))
+                      : renderEmptyShelfHint('Apples, greens, tomatoes')}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* OPEN SWING-OUT FRIDGE DOOR (3 Door Shelves) */}
+            <div
+              onDragOver={(e) => handleDragOverZone(e, 'fridge_door')}
+              onDragLeave={() => setDragOverZone(null)}
+              onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_door')}
+              data-testid="zone-fridge-door"
+              className={`sm:col-span-4 mt-3 sm:mt-0 bg-[#EEF6FB] border-[3px] sm:border-l-0 border-slate-800 rounded-[20px] sm:rounded-l-none sm:rounded-r-[24px] shadow-[0_10px_0_#CBD5E1] p-3 flex flex-col justify-between gap-3 transition-colors ${
+                dragOverZone === 'fridge_door' ? 'ring-4 ring-inset ring-teal-500 bg-teal-50' : ''
+              }`}
+            >
+              <div className="flex items-center justify-between border-b border-slate-300/80 pb-2">
+                <span className="text-xs font-bold text-slate-700">Open Door</span>
+                <span className="text-[11px] text-slate-500">Eggs · Drinks</span>
+              </div>
+
+              {[
+                { label: 'Door Rack 1', list: doorRack1 },
+                { label: 'Door Rack 2', list: doorRack2 },
+                { label: 'Door Rack 3', list: doorRack3 },
+              ].map((rack) => (
+                <div
+                  key={rack.label}
+                  className="flex-1 flex flex-col justify-end rounded-xl bg-white/65 border-2 border-sky-200/90 p-2 relative"
+                >
+                  <span className="text-[10px] font-semibold text-slate-400 mb-1">
+                    {rack.label}
+                  </span>
+                  <div className="min-h-[82px] flex flex-wrap items-end justify-center gap-1.5 pb-1 border-b-[4px] border-sky-300/70">
+                    {rack.list.length > 0
+                      ? rack.list.map((item) => renderShelfTile(item, true))
+                      : <span className="text-[11px] text-slate-400 italic py-4">Empty rack</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* RIGHT: ILLUSTRATED WOODEN PANTRY CABINET (3 SHELVES) */}
+      {showCabinet && (
+        <section
+          aria-label="Wooden Pantry Cabinet"
+          data-testid="visual-cabinet"
+          className={`${showFridge ? 'lg:col-span-5' : 'lg:col-span-12'} flex flex-col`}
+        >
+          <div className="flex items-center justify-between mb-2.5 px-1">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Wooden Pantry Cabinet</h2>
+              <p className="text-xs text-slate-500">
+                {items.filter((i) => i.location === 'CABINET').length} dry &amp; pantry items
+              </p>
+            </div>
+            <span className="text-xs text-amber-900/70 font-medium">Room Temp</span>
+          </div>
+
+          {/* Flat Cartoon Wooden Cupboard */}
+          <div className="flex-1 bg-[#D8A46F] border-[3px] border-[#5C3A21] rounded-[24px] p-3.5 shadow-[0_10px_0_#A67240] flex flex-col">
+            {/* Inner recessed warm birch panel */}
+            <div className="flex-1 bg-[#F6E6CF] border-2 border-[#8C5A32] rounded-[16px] p-3.5 flex flex-col justify-between gap-4">
+              {/* Cabinet Shelf 1: Grains, Pasta, Bread */}
+              <div
+                onDragOver={(e) => handleDragOverZone(e, 'cabinet_top')}
+                onDragLeave={() => setDragOverZone(null)}
+                onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_top')}
+                data-testid="zone-cabinet-top"
+                className={`rounded-lg p-1.5 transition-colors ${
+                  dragOverZone === 'cabinet_top' ? 'ring-2 ring-amber-700 bg-amber-100/80' : ''
+                }`}
+              >
+                <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
+                  Shelf 1 · Rice, Bread &amp; Noodles
+                </p>
+                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
+                  {byZone('cabinet_top').length > 0
+                    ? byZone('cabinet_top').map((item) => renderShelfTile(item))
+                    : renderEmptyShelfHint('Drop rice, pasta, bread, instant noodles')}
+                </div>
+              </div>
+
+              {/* Cabinet Shelf 2: Canned, Oils & Spices */}
+              <div
+                onDragOver={(e) => handleDragOverZone(e, 'cabinet_mid')}
+                onDragLeave={() => setDragOverZone(null)}
+                onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_mid')}
+                data-testid="zone-cabinet-mid"
+                className={`rounded-lg p-1.5 transition-colors ${
+                  dragOverZone === 'cabinet_mid' ? 'ring-2 ring-amber-700 bg-amber-100/80' : ''
+                }`}
+              >
+                <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
+                  Shelf 2 · Canned Goods, Oil &amp; Spices
+                </p>
+                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
+                  {byZone('cabinet_mid').length > 0
+                    ? byZone('cabinet_mid').map((item) => renderShelfTile(item))
+                    : renderEmptyShelfHint('Drop canned goods, cooking oil, spices')}
+                </div>
+              </div>
+
+              {/* Cabinet Shelf 3: Snacks, Cereal & Household */}
+              <div
+                onDragOver={(e) => handleDragOverZone(e, 'cabinet_bottom')}
+                onDragLeave={() => setDragOverZone(null)}
+                onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_bottom')}
+                data-testid="zone-cabinet-bottom"
+                className={`rounded-lg p-1.5 transition-colors ${
+                  dragOverZone === 'cabinet_bottom' ? 'ring-2 ring-amber-700 bg-amber-100/80' : ''
+                }`}
+              >
+                <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
+                  Shelf 3 · Snacks, Cereal &amp; Household
+                </p>
+                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
+                  {byZone('cabinet_bottom').length > 0
+                    ? byZone('cabinet_bottom').map((item) => renderShelfTile(item))
+                    : renderEmptyShelfHint('Drop cereal, snacks, cleaning supplies')}
+                </div>
+              </div>
+            </div>
+
+            {/* Decorative flat cabinet wooden feet */}
+            <div className="flex items-center justify-between px-6 pt-2" aria-hidden="true">
+              <div className="w-8 h-2 rounded-full bg-[#8C5A32]" />
+              <div className="w-8 h-2 rounded-full bg-[#8C5A32]" />
+            </div>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

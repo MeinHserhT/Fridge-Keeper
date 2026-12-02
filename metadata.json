@@ -1,0 +1,6 @@
+{
+  "name": "FridgeKeeper",
+  "description": "Turn grocery receipt photos into a visual, trackable virtual fridge and wooden pantry cabinet with multilingual OCR, daily usage logging, alerts, and spending insights.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
