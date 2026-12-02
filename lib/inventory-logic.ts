@@ -693,9 +693,25 @@ export function formatMoney(amount: number, currency: string = DEFAULT_CURRENCY)
   return `${code} ${formatted}`;
 }
 
-export function formatQuantityBadge(quantity: number, unit: GroceryUnit): string {
+export function getDisplayItemName(
+  item: { originalName: string; englishName: string; vietnameseName?: string },
+  locale: 'en' | 'vi' = 'en'
+): string {
+  if (locale === 'vi') {
+    return item.vietnameseName?.trim() || item.englishName?.trim() || item.originalName?.trim() || '';
+  }
+  return item.englishName?.trim() || item.originalName?.trim() || '';
+}
+
+export function formatQuantityBadge(
+  quantity: number,
+  unit: GroceryUnit,
+  opts?: { emptyLabel?: string; packLabel?: string }
+): string {
+  const emptyLabel = opts?.emptyLabel ?? 'Empty';
+  const packLabel = opts?.packLabel ?? 'pk';
   const q = Math.max(0, roundQty(quantity));
-  if (q === 0) return 'Empty';
+  if (q === 0) return emptyLabel;
   if (unit === 'kg') {
     if (q < 1) return `${Math.round(q * 1000)}g`;
     return `${trimTrailingZeros(q)}kg`;
@@ -713,7 +729,7 @@ export function formatQuantityBadge(quantity: number, unit: GroceryUnit): string
     return `${trimTrailingZeros(q)}ml`;
   }
   if (unit === 'pack') {
-    return `${trimTrailingZeros(q)} pk`;
+    return `${trimTrailingZeros(q)} ${packLabel}`;
   }
   return `x${trimTrailingZeros(q)}`;
 }
@@ -889,9 +905,12 @@ export function buildAutoShoppingList(
   items: InventoryItem[],
   todayIso: string,
   checkedAutoIds: string[],
-  shelfLifeOverrides?: Partial<Record<FoodCategory, number>>
+  shelfLifeOverrides?: Partial<Record<FoodCategory, number>>,
+  locale: 'en' | 'vi' = 'en'
 ): AutoShoppingEntry[] {
   const checkedSet = new Set(checkedAutoIds);
+  const badgeOpts =
+    locale === 'vi' ? { emptyLabel: 'Hết', packLabel: 'gói' } : undefined;
   const entries: AutoShoppingEntry[] = [];
 
   for (const item of items) {
@@ -899,13 +918,14 @@ export function buildAutoShoppingList(
     if (alert.isDepleted || alert.isLowStock) {
       entries.push({
         itemId: item.id,
-        name: item.englishName || item.originalName,
+        name: getDisplayItemName(item, locale),
         originalName: item.originalName,
         reason: alert.isDepleted ? 'empty' : 'low',
-        remainingLabel: formatQuantityBadge(item.quantity, item.unit),
+        remainingLabel: formatQuantityBadge(item.quantity, item.unit, badgeOpts),
         suggestedQuantityLabel: formatQuantityBadge(
           Math.max(1, item.initialQuantity),
-          item.unit
+          item.unit,
+          badgeOpts
         ),
         category: item.category,
         location: item.location,
@@ -960,8 +980,11 @@ export function computeSpendingInsights(
   usageLog: UsageLogEntry[],
   todayIso: string,
   defaultCurrency: string = DEFAULT_CURRENCY,
-  selectedCurrency?: string
+  selectedCurrency?: string,
+  locale: 'en' | 'vi' = 'en'
 ): SpendingInsights {
+  const badgeOpts =
+    locale === 'vi' ? { emptyLabel: 'Hết', packLabel: 'gói' } : undefined;
   // Determine available & dominant currency
   const currencyCounts = new Map<string, number>();
   for (const r of receipts) {
@@ -1030,8 +1053,20 @@ export function computeSpendingInsights(
         sum += r.receiptTotal;
       }
     }
+    const label =
+      locale === 'vi'
+        ? w === 0
+          ? 'Tuần này'
+          : w === 1
+            ? 'Tuần trước'
+            : `${w} tuần`
+        : w === 0
+          ? 'This wk'
+          : w === 1
+            ? 'Last wk'
+            : `${w}w ago`;
     weeklySeries.push({
-      label: w === 0 ? 'This wk' : w === 1 ? 'Last wk' : `${w}w ago`,
+      label,
       amount: roundMoney(sum),
     });
   }
@@ -1042,7 +1077,10 @@ export function computeSpendingInsights(
   for (let m = 5; m >= 0; m--) {
     const d = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() - m, 1));
     const prefix = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-    const label = d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+    const label =
+      locale === 'vi'
+        ? `Th${d.getUTCMonth() + 1}`
+        : d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
     let sum = 0;
     for (const r of filteredReceipts) {
       if (r.purchaseDate.startsWith(prefix)) {
@@ -1077,6 +1115,10 @@ export function computeSpendingInsights(
     }));
 
   // Most-used items & depletion rate grouped by itemId + compatible unit family
+  const itemLookup = new Map<string, InventoryItem>();
+  for (const it of items) {
+    itemLookup.set(it.id, it);
+  }
   const unitFamily = (u: GroceryUnit) =>
     u === 'g' || u === 'kg' ? 'mass' : u === 'ml' || u === 'L' ? 'vol' : u;
   const usageByItem = new Map<
@@ -1086,10 +1128,12 @@ export function computeSpendingInsights(
   for (const entry of usageLog) {
     const key = `${entry.itemId || entry.itemName.toLowerCase()}::${unitFamily(entry.unit)}`;
     const existing = usageByItem.get(key);
+    const matchedItem = entry.itemId ? itemLookup.get(entry.itemId) : undefined;
+    const resolvedName = matchedItem ? getDisplayItemName(matchedItem, locale) : entry.itemName;
     if (!existing) {
       usageByItem.set(key, {
         itemId: entry.itemId,
-        itemName: entry.itemName,
+        itemName: resolvedName,
         unit: entry.unit,
         totalUsed: entry.amountUsed,
         usageCount: 1,
@@ -1105,6 +1149,7 @@ export function computeSpendingInsights(
     }
   }
 
+  const perWeekSuffix = locale === 'vi' ? '/tuần' : '/ wk';
   const topUsedItems: UsageVelocityItem[] = Array.from(usageByItem.values())
     .map((u) => {
       const spanDays = Math.max(1, daysBetweenIso(u.earliestDate, todayIso) + 1);
@@ -1117,7 +1162,7 @@ export function computeSpendingInsights(
         totalUsed: u.totalUsed,
         usageCount: u.usageCount,
         perWeekRate,
-        rateLabel: `${formatQuantityBadge(perWeekRate, u.unit)} / wk`,
+        rateLabel: `${formatQuantityBadge(perWeekRate, u.unit, badgeOpts)} ${perWeekSuffix}`,
       };
     })
     .sort((a, b) => b.usageCount - a.usageCount || b.totalUsed - a.totalUsed)
@@ -1144,14 +1189,17 @@ export function exportStateToJson(state: FridgeKeeperState): string {
   return JSON.stringify(state, null, 2);
 }
 
-export function parseImportedJsonState(raw: string): {
-  ok: true;
-  state: FridgeKeeperState;
-} | { ok: false; error: string } {
+export function parseImportedJsonState(raw: string):
+  | { ok: true; state: FridgeKeeperState }
+  | { ok: false; error: string; errorCode: 'INVALID_JSON' | 'INVALID_JSON_SHAPE' } {
   try {
     const parsed = JSON.parse(raw) as Partial<FridgeKeeperState>;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) {
-      return { ok: false, error: 'Invalid FridgeKeeper JSON file: missing items array.' };
+      return {
+        ok: false,
+        errorCode: 'INVALID_JSON_SHAPE',
+        error: 'Invalid FridgeKeeper JSON file: missing items array.',
+      };
     }
     const today = getTodayIso();
     const nowIso = new Date().toISOString();
@@ -1336,7 +1384,11 @@ export function parseImportedJsonState(raw: string): {
       },
     };
   } catch {
-    return { ok: false, error: 'Could not parse JSON file. Please check the file syntax.' };
+    return {
+      ok: false,
+      errorCode: 'INVALID_JSON',
+      error: 'Could not parse JSON file. Please check the file syntax.',
+    };
   }
 }
 
@@ -1423,13 +1475,19 @@ function parseCsvLine(line: string): string[] {
 
 export function parseImportedCsvItems(
   raw: string
-): { ok: true; items: InventoryItem[] } | { ok: false; error: string } {
+):
+  | { ok: true; items: InventoryItem[] }
+  | { ok: false; error: string; errorCode: 'CSV_EMPTY' | 'CSV_MISSING_NAME' | 'CSV_NO_ITEMS' } {
   const lines = raw
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   if (lines.length < 2) {
-    return { ok: false, error: 'CSV must include a header row and at least one item row.' };
+    return {
+      ok: false,
+      errorCode: 'CSV_EMPTY',
+      error: 'CSV must include a header row and at least one item row.',
+    };
   }
   const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
   const col = (name: string) => headers.indexOf(name.toLowerCase());
@@ -1438,7 +1496,11 @@ export function parseImportedCsvItems(
   const idxEng = col('englishName');
   const idxVie = col('vietnameseName');
   if (idxOrig === -1 && idxEng === -1) {
-    return { ok: false, error: 'CSV must include an originalName or englishName column.' };
+    return {
+      ok: false,
+      errorCode: 'CSV_MISSING_NAME',
+      error: 'CSV must include an originalName or englishName column.',
+    };
   }
 
   const today = getTodayIso();
@@ -1501,7 +1563,7 @@ export function parseImportedCsvItems(
   }
 
   if (items.length === 0) {
-    return { ok: false, error: 'No valid grocery items found in CSV.' };
+    return { ok: false, errorCode: 'CSV_NO_ITEMS', error: 'No valid grocery items found in CSV.' };
   }
   return { ok: true, items };
 }

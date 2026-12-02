@@ -34,12 +34,20 @@ import {
   formatFeedbackDelta,
   formatQuantityBadge,
   getDefaultTapUseAmount,
+  getDisplayItemName,
   getItemAlertStatus,
   getTodayIso,
   mergeDraftIntoInventory,
   roundQty,
 } from '@/lib/inventory-logic';
 import { loadFridgeKeeperState, saveFridgeKeeperState } from '@/lib/storage';
+import {
+  getCategoryLabel,
+  getInitialLocale,
+  saveLocale,
+  t,
+  type Locale,
+} from '@/lib/i18n';
 import VisualKitchen from './VisualKitchen';
 import ItemDetailModal from './ItemDetailModal';
 import ReceiptScannerModal from './ReceiptScannerModal';
@@ -58,13 +66,16 @@ interface AuthState {
 }
 
 export default function FridgeKeeperApp() {
+  const [locale, setLocale] = useState<Locale>('en');
   const [auth, setAuth] = useState<AuthState>({
     status: 'checking',
     user: null,
   });
   const [state, setState] = useState<FridgeKeeperState>(() => createEmptyState());
   const [hydrated, setHydrated] = useState(false);
-  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [storageWarningKey, setStorageWarningKey] = useState<
+    'kitchen.corruptBackupWarning' | 'kitchen.saveFailedWarning' | null
+  >(null);
   const lastLoadedRef = useRef<FridgeKeeperState | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('kitchen');
@@ -86,6 +97,14 @@ export default function FridgeKeeperApp() {
   } | null>(null);
   const [insightsCurrency, setInsightsCurrency] = useState<string | undefined>(undefined);
   const [todayIso, setTodayIso] = useState<string>(() => getTodayIso());
+
+  const handleChangeLocale = (nextLocale: Locale) => {
+    setLocale(nextLocale);
+    saveLocale(nextLocale);
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = nextLocale;
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -129,13 +148,15 @@ export default function FridgeKeeperApp() {
       });
 
     const timer = window.setTimeout(() => {
+      const initialLocale = getInitialLocale();
+      setLocale(initialLocale);
+      document.documentElement.lang = initialLocale;
+
       const loaded = loadFridgeKeeperState();
       lastLoadedRef.current = loaded.state;
       setState(loaded.state);
       if (loaded.corruptBackedUp) {
-        setStorageWarning(
-          'Saved browser data could not be read and was backed up locally. Started with an empty kitchen.'
-        );
+        setStorageWarningKey('kitchen.corruptBackupWarning');
       }
       setHydrated(true);
     }, 0);
@@ -168,9 +189,7 @@ export default function FridgeKeeperApp() {
     const saved = saveFridgeKeeperState(state);
     if (!saved) {
       const timer = window.setTimeout(() => {
-        setStorageWarning(
-          'Could not save changes to browser storage (storage may be full or blocked).'
-        );
+        setStorageWarningKey('kitchen.saveFailedWarning');
       }, 0);
       return () => window.clearTimeout(timer);
     }
@@ -200,12 +219,12 @@ export default function FridgeKeeperApp() {
     return { active, low, expiring, empty };
   }, [state.items, todayIso, state.settings.shelfLifeOverrides]);
 
-  // Filtered items for visual shelves
+  // Filtered items for visual shelves (matches EN, VI, originalName, and localized category label)
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return state.items.filter((item) => {
       if (q) {
-        const hay = `${item.englishName} ${item.originalName} ${item.category}`.toLowerCase();
+        const hay = `${item.englishName} ${item.vietnameseName ?? ''} ${item.originalName} ${item.category} ${getCategoryLabel(item.category, locale)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (stockFilter === 'all') return true;
@@ -217,7 +236,7 @@ export default function FridgeKeeperApp() {
       }
       return true;
     });
-  }, [state.items, searchQuery, stockFilter, todayIso, state.settings.shelfLifeOverrides]);
+  }, [state.items, searchQuery, stockFilter, todayIso, state.settings.shelfLifeOverrides, locale]);
 
   const autoShoppingEntries = useMemo(
     () =>
@@ -225,9 +244,10 @@ export default function FridgeKeeperApp() {
         state.items,
         todayIso,
         state.checkedAutoShoppingIds,
-        state.settings.shelfLifeOverrides
+        state.settings.shelfLifeOverrides,
+        locale
       ),
-    [state.items, todayIso, state.checkedAutoShoppingIds, state.settings.shelfLifeOverrides]
+    [state.items, todayIso, state.checkedAutoShoppingIds, state.settings.shelfLifeOverrides, locale]
   );
 
   const insights = useMemo(() => {
@@ -238,7 +258,8 @@ export default function FridgeKeeperApp() {
       state.usageLog,
       todayIso,
       state.settings.defaultCurrency,
-      insightsCurrency
+      insightsCurrency,
+      locale
     );
   }, [
     activeTab,
@@ -248,6 +269,7 @@ export default function FridgeKeeperApp() {
     todayIso,
     state.settings.defaultCurrency,
     insightsCurrency,
+    locale,
   ]);
 
   useEffect(() => {
@@ -267,6 +289,7 @@ export default function FridgeKeeperApp() {
     const valid = entries.filter((e) => Math.abs(e.delta) > 0);
     if (valid.length === 0) return;
 
+    const packLabel = t(locale, 'common.packShort');
     const batchUpdates: Record<string, FeedbackPopData> = {};
     for (const entry of valid) {
       const existingTimer = feedbackTimersRef.current.get(entry.itemId);
@@ -274,7 +297,7 @@ export default function FridgeKeeperApp() {
         window.clearTimeout(existingTimer);
       }
       const seq = ++feedbackSeqRef.current;
-      const text = formatFeedbackDelta(entry.delta, entry.unit);
+      const text = formatFeedbackDelta(entry.delta, entry.unit, packLabel);
       batchUpdates[entry.itemId] = { text, seq };
 
       const timerId = window.setTimeout(() => {
@@ -342,10 +365,16 @@ export default function FridgeKeeperApp() {
 
     if (newEntry) {
       triggerFeedback(itemId, -actualUsed, target.unit);
-      const usedStr = formatQuantityBadge(actualUsed, target.unit);
+      const usedStr = formatQuantityBadge(actualUsed, target.unit, {
+        emptyLabel: t(locale, 'common.empty'),
+        packLabel: t(locale, 'common.packShort'),
+      });
       setLastUsageToast({
         entryId: logEntryId,
-        message: `Logged ${usedStr} of ${target.englishName}`,
+        message: t(locale, 'kitchen.loggedUsage', {
+          amount: usedStr,
+          name: getDisplayItemName(target, locale),
+        }),
       });
     } else if (addedAmount > 0) {
       triggerFeedback(itemId, addedAmount, target.unit);
@@ -486,11 +515,15 @@ export default function FridgeKeeperApp() {
     }));
   };
 
-  const navItems: Array<{ id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'kitchen', label: 'Kitchen', icon: Refrigerator },
-    { id: 'shopping', label: 'Shopping', icon: ShoppingCart },
-    { id: 'insights', label: 'Insights', icon: BarChart3 },
-    { id: 'history', label: 'History', icon: History },
+  const navItems: Array<{
+    id: ActiveTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'kitchen', label: t(locale, 'nav.kitchen'), icon: Refrigerator },
+    { id: 'shopping', label: t(locale, 'nav.shopping'), icon: ShoppingCart },
+    { id: 'insights', label: t(locale, 'nav.insights'), icon: BarChart3 },
+    { id: 'history', label: t(locale, 'nav.history'), icon: History },
   ];
 
   const shoppingBadgeCount =
@@ -501,9 +534,11 @@ export default function FridgeKeeperApp() {
     return (
       <SignInGate
         status={auth.status}
+        locale={locale}
+        onChangeLocale={handleChangeLocale}
         deniedEmail={auth.deniedEmail}
         authErrorCode={auth.authErrorCode}
-        onSignOut={triggerSignOut}
+        onSignOut={() => triggerSignOut(locale)}
       />
     );
   }
@@ -514,13 +549,13 @@ export default function FridgeKeeperApp() {
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
             <span className="text-lg font-extrabold tracking-tight text-slate-900 font-display">
-              FridgeKeeper
+              {t(locale, 'app.name')}
             </span>
           </div>
         </header>
         <main className="flex-1 flex items-center justify-center p-6">
           <p role="status" className="text-sm font-medium text-slate-600">
-            Loading kitchen...
+            {t(locale, 'app.loadingKitchen')}
           </p>
         </main>
       </div>
@@ -528,443 +563,467 @@ export default function FridgeKeeperApp() {
   }
 
   const hasActiveFilter = stockFilter !== 'all' || searchQuery.trim().length > 0;
+  const lowOrEmptyCount = alertSummary.low + alertSummary.empty;
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="min-h-screen flex flex-col pb-16 md:pb-0">
-      {/* STRICT 3-ZONE TOP BAR CONTRACT */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-element Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('kitchen')}
-            className="text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display"
-          >
-            FridgeKeeper
-          </button>
-
-          {/* Zone 2: 4 Single-line Navigation Links */}
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium"
-          >
-            {navItems.map((nav) => {
-              const isActive = activeTab === nav.id;
-              return (
-                <button
-                  key={nav.id}
-                  type="button"
-                  onClick={() => setActiveTab(nav.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                    isActive
-                      ? 'border-teal-700 text-teal-800 font-semibold'
-                      : 'border-transparent text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {nav.label}
-                  {nav.id === 'shopping' && shoppingBadgeCount > 0 && (
-                    <span className="ml-1.5 font-mono tabular-nums text-xs text-teal-700">
-                      ({shoppingBadgeCount})
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Zone 3: 1 Primary CTA Button */}
-          <div className="flex items-center shrink-0">
+      <div className="min-h-screen flex flex-col pb-16 md:pb-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
             <button
               type="button"
-              onClick={() => setScannerOpen(true)}
-              className="min-h-[40px] px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              onClick={() => setActiveTab('kitchen')}
+              className="text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display"
             >
-              <ScanLine className="w-4 h-4" />
-              Scan Receipt
+              {t(locale, 'app.name')}
             </button>
-          </div>
-        </div>
-      </header>
 
-      {/* MAIN VIEWPORT */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
-        {storageWarning && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs sm:text-sm text-red-900"
-          >
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-              <span>{storageWarning}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setStorageWarning(null)}
-              className="text-xs font-semibold text-red-800 hover:text-red-950 whitespace-nowrap"
+            <nav
+              aria-label={t(locale, 'nav.primaryAria')}
+              className="hidden md:flex items-center gap-7 text-sm font-medium"
             >
-              Dismiss
-            </button>
-          </div>
-        )}
+              {navItems.map((nav) => {
+                const isActive = activeTab === nav.id;
+                return (
+                  <button
+                    key={nav.id}
+                    type="button"
+                    onClick={() => setActiveTab(nav.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                      isActive
+                        ? 'border-teal-700 text-teal-800 font-semibold'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {nav.label}
+                    {nav.id === 'shopping' && shoppingBadgeCount > 0 && (
+                      <span className="ml-1.5 font-mono tabular-nums text-xs text-teal-700">
+                        ({shoppingBadgeCount})
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
-        {activeTab === 'kitchen' && (
-          <>
-            {/* Compact Hero & Live Inventory Summary */}
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
-              <div>
-                <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight text-balance">
-                  Your Visual Fridge &amp; Pantry
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-600 mt-0.5 font-mono tabular-nums">
-                  {alertSummary.active} stocked · {alertSummary.low} low stock ·{' '}
-                  {alertSummary.expiring} expiring soon · {alertSummary.empty} empty
-                </p>
-              </div>
-
-              {/* Workspace Toolbar */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setUseTodayMode((v) => !v)}
-                  aria-pressed={useTodayMode}
-                  className={`min-h-[40px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
-                    useTodayMode
-                      ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-                      : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <Hand className="w-4 h-4" />
-                  {useTodayMode ? 'Use Today: On' : 'Use Today Mode'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  aria-label="Open kitchen settings and export data"
-                  className="min-h-[40px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                >
-                  <Settings className="w-4 h-4" />
-                  Settings &amp; Data
-                </button>
-              </div>
-            </div>
-
-            {/* Filter & Search Bar */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Stock Status Filter Buttons */}
-                <div
-                  role="group"
-                  aria-label="Filter items by stock status"
-                  className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
-                >
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'low', label: `Low (${alertSummary.low})` },
-                      { id: 'expiring', label: `Expiring (${alertSummary.expiring})` },
-                      { id: 'empty', label: `Empty (${alertSummary.empty})` },
-                    ] as const
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setStockFilter(f.id)}
-                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                        stockFilter === f.id
-                          ? 'bg-white text-slate-900 shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Mobile/Tablet Pane Switcher */}
-                <div
-                  role="group"
-                  aria-label="Storage section view"
-                  className="inline-flex lg:hidden items-center gap-1 p-1 bg-slate-100 rounded-lg"
-                >
-                  {(
-                    [
-                      { id: 'all', label: 'Both' },
-                      { id: 'fridge', label: 'Fridge' },
-                      { id: 'cabinet', label: 'Cabinet' },
-                    ] as const
-                  ).map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setMobilePane(p.id)}
-                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                        mobilePane === p.id
-                          ? 'bg-white text-slate-900 shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Search Input */}
-              <div className="relative w-full md:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <label htmlFor="kitchen-search" className="sr-only">
-                  Search groceries
-                </label>
-                <input
-                  id="kitchen-search"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search item or translation…"
-                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-            </div>
-
-            {/* Active Alerts Strip (non-color-only) */}
-            {(alertSummary.expiring > 0 || alertSummary.low > 0 || alertSummary.empty > 0) && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50/90 border border-amber-200 px-4 py-2.5 text-xs sm:text-sm text-amber-950">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  {alertSummary.expiring > 0 && (
-                    <span className="inline-flex items-center gap-1.5 font-medium">
-                      <Clock className="w-4 h-4 text-amber-700 shrink-0" />
-                      {alertSummary.expiring} item{alertSummary.expiring === 1 ? '' : 's'} nearing
-                      estimated expiry
-                    </span>
-                  )}
-                  {(alertSummary.low > 0 || alertSummary.empty > 0) && (
-                    <span className="inline-flex items-center gap-1.5 font-medium">
-                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-                      {alertSummary.low + alertSummary.empty} item
-                      {alertSummary.low + alertSummary.empty === 1 ? '' : 's'} ready for shopping
-                      list
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('shopping')}
-                  className="text-xs font-bold text-amber-900 underline underline-offset-2 hover:text-amber-950 whitespace-nowrap"
-                >
-                  View Shopping List
-                </button>
-              </div>
-            )}
-
-            {/* Empty Search/Filter Result Notice */}
-            {state.items.length > 0 && hasActiveFilter && filteredItems.length === 0 && (
-              <div
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white border border-slate-200 px-4 py-3 text-sm text-slate-700"
+            <div className="flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="min-h-[40px] px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
               >
-                <span>No items match your current search or filter.</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStockFilter('all');
-                    setSearchQuery('');
-                  }}
-                  className="text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2 whitespace-nowrap"
-                >
-                  Reset filters
-                </button>
-              </div>
-            )}
-
-            {/* ILLUSTRATED FRIDGE & WOODEN CABINET */}
-            <VisualKitchen
-              items={filteredItems}
-              todayIso={todayIso}
-              iconStyle={state.settings.iconStyle}
-              useTodayMode={useTodayMode}
-              newlyAddedIds={newlyAddedIds}
-              recentFeedback={recentFeedback}
-              mobilePane={mobilePane}
-              shelfLifeOverrides={state.settings.shelfLifeOverrides}
-              onSelectItem={(item) => setSelectedItemId(item.id)}
-              onQuickUseTap={handleQuickUseTap}
-              onDropMoveItem={handleMoveLocation}
-            />
-          </>
-        )}
-
-        {activeTab === 'shopping' && (
-          <ShoppingListView
-            autoEntries={autoShoppingEntries}
-            manualItems={state.manualShoppingList}
-            onToggleAutoCheck={(itemId) =>
-              setState((prev) => ({
-                ...prev,
-                checkedAutoShoppingIds: prev.checkedAutoShoppingIds.includes(itemId)
-                  ? prev.checkedAutoShoppingIds.filter((id) => id !== itemId)
-                  : [...prev.checkedAutoShoppingIds, itemId],
-              }))
-            }
-            onRestockItem={handleRestockFull}
-            onAddManualItem={(name, quantityLabel) =>
-              setState((prev) => ({
-                ...prev,
-                manualShoppingList: [
-                  { id: `man-${Date.now()}`, name, quantityLabel, checked: false },
-                  ...prev.manualShoppingList,
-                ],
-              }))
-            }
-            onToggleManualCheck={(id) =>
-              setState((prev) => ({
-                ...prev,
-                manualShoppingList: prev.manualShoppingList.map((m) =>
-                  m.id === id ? { ...m, checked: !m.checked } : m
-                ),
-              }))
-            }
-            onDeleteManualItem={(id) =>
-              setState((prev) => ({
-                ...prev,
-                manualShoppingList: prev.manualShoppingList.filter((m) => m.id !== id),
-              }))
-            }
-          />
-        )}
-
-        {activeTab === 'insights' && insights && (
-          <InsightsDashboard
-            insights={insights}
-            selectedCurrency={insightsCurrency}
-            onSelectCurrency={setInsightsCurrency}
-            activeItemCount={alertSummary.active}
-            lowOrExpiringCount={alertSummary.low + alertSummary.expiring}
-          />
-        )}
-
-        {activeTab === 'history' && (
-          <HistoryView
-            usageLog={state.usageLog}
-            receipts={state.receipts}
-            onUndoUsage={handleUndoUsage}
-            onDeleteReceipt={handleDeleteReceipt}
-          />
-        )}
-      </main>
-
-      {/* Fixed Undo Toast so tapping items never shifts the shelves */}
-      {lastUsageToast && (
-        <div
-          role="status"
-          className="fixed bottom-16 md:bottom-4 right-4 left-4 md:left-auto md:max-w-md z-40 flex items-center justify-between gap-3 rounded-xl bg-slate-900 text-white px-4 py-2.5 text-xs sm:text-sm shadow-lg border border-slate-700"
-        >
-          <span className="truncate">{lastUsageToast.message}</span>
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleUndoUsage(lastUsageToast.entryId)}
-              className="inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-              Undo
-            </button>
-            <button
-              type="button"
-              onClick={() => setLastUsageToast(null)}
-              className="text-slate-300 hover:text-white"
-            >
-              Dismiss
-            </button>
+                <ScanLine className="w-4 h-4" />
+                {t(locale, 'nav.scanReceipt')}
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        </header>
 
-      {/* MOBILE BOTTOM NAVIGATION (Compact 56px -> total sticky < 15% of 844px mobile viewport) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4"
-      >
-        {navItems.map((nav) => {
-          const Icon = nav.icon;
-          const isActive = activeTab === nav.id;
-          return (
-            <button
-              key={nav.id}
-              type="button"
-              onClick={() => setActiveTab(nav.id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                isActive ? 'text-teal-700' : 'text-slate-500'
-              }`}
+        {/* MAIN VIEWPORT */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+          {storageWarningKey && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs sm:text-sm text-red-900"
             >
-              <Icon className="w-5 h-5" />
-              <span>{nav.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                <span>{t(locale, storageWarningKey)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStorageWarningKey(null)}
+                className="text-xs font-semibold text-red-800 hover:text-red-950 whitespace-nowrap"
+              >
+                {t(locale, 'common.dismiss')}
+              </button>
+            </div>
+          )}
 
-      {/* MODALS */}
-      {selectedItem && (
-        <ItemDetailModal
-          item={selectedItem}
-          todayIso={todayIso}
-          iconStyle={state.settings.iconStyle}
-          shelfLifeOverrides={state.settings.shelfLifeOverrides}
-          feedback={recentFeedback[selectedItem.id]}
-          onClose={() => setSelectedItemId(null)}
-          onAdjustQuantity={handleAdjustQuantity}
-          onMoveLocation={(itemId, location) => handleMoveLocation(itemId, location)}
-          onRestockFull={handleRestockFull}
-          onDelete={handleDeleteItem}
-        />
-      )}
+          {activeTab === 'kitchen' && (
+            <>
+              {/* Compact Hero & Live Inventory Summary */}
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight text-balance">
+                    {t(locale, 'kitchen.title')}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5 font-mono tabular-nums">
+                    {t(locale, 'kitchen.summary', {
+                      active: alertSummary.active,
+                      low: alertSummary.low,
+                      expiring: alertSummary.expiring,
+                      empty: alertSummary.empty,
+                    })}
+                  </p>
+                </div>
 
-      {scannerOpen && (
-        <ReceiptScannerModal
-          defaultCurrency={state.settings.defaultCurrency}
-          existingReceipts={state.receipts}
-          onClose={() => setScannerOpen(false)}
-          onConfirmReceipt={handleConfirmReceipt}
-          onAuthRequired={(code) =>
-            setAuth({
-              status: code === 403 ? 'forbidden' : 'unauthenticated',
-              user: null,
-              deniedEmail: auth.user?.email ?? null,
-            })
-          }
-        />
-      )}
+                {/* Workspace Toolbar */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setUseTodayMode((v) => !v)}
+                    aria-pressed={useTodayMode}
+                    className={`min-h-[40px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                      useTodayMode
+                        ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                        : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Hand className="w-4 h-4" />
+                    {useTodayMode
+                      ? t(locale, 'kitchen.useTodayOn')
+                      : t(locale, 'kitchen.useTodayMode')}
+                  </button>
 
-      {settingsOpen && (
-        <SettingsModal
-          state={state}
-          userEmail={auth.user?.email ?? null}
-          onSignOut={triggerSignOut}
-          onClose={() => setSettingsOpen(false)}
-          onUpdateSettings={handleUpdateSettings}
-          onImportState={(nextState) => setState(nextState)}
-          onImportCsvItems={(imported) =>
-            setState((prev) => ({
-              ...prev,
-              items: [...imported, ...prev.items],
-            }))
-          }
-          onClearAll={() =>
-            setState((prev) => ({
-              ...prev,
-              items: [],
-              receipts: [],
-              usageLog: [],
-              checkedAutoShoppingIds: [],
-            }))
-          }
-        />
-      )}
-    </div>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    aria-label={t(locale, 'kitchen.settingsAria')}
+                    className="min-h-[40px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <Settings className="w-4 h-4" />
+                    {t(locale, 'kitchen.settingsBtn')}
+                  </button>
+                </div>
+              </div>
+
+              {/* Filter & Search Bar */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Stock Status Filter Buttons */}
+                  <div
+                    role="group"
+                    aria-label={t(locale, 'kitchen.filterGroupAria')}
+                    className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: t(locale, 'kitchen.filterAll') },
+                        { id: 'low', label: t(locale, 'kitchen.filterLow', { count: alertSummary.low }) },
+                        {
+                          id: 'expiring',
+                          label: t(locale, 'kitchen.filterExpiring', {
+                            count: alertSummary.expiring,
+                          }),
+                        },
+                        {
+                          id: 'empty',
+                          label: t(locale, 'kitchen.filterEmpty', { count: alertSummary.empty }),
+                        },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setStockFilter(f.id)}
+                        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          stockFilter === f.id
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Mobile/Tablet Pane Switcher */}
+                  <div
+                    role="group"
+                    aria-label={t(locale, 'kitchen.paneGroupAria')}
+                    className="inline-flex lg:hidden items-center gap-1 p-1 bg-slate-100 rounded-lg"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: t(locale, 'kitchen.paneBoth') },
+                        { id: 'fridge', label: t(locale, 'kitchen.paneFridge') },
+                        { id: 'cabinet', label: t(locale, 'kitchen.paneCabinet') },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setMobilePane(p.id)}
+                        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          mobilePane === p.id
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Search Input */}
+                <div className="relative w-full md:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <label htmlFor="kitchen-search" className="sr-only">
+                    {t(locale, 'kitchen.searchLabel')}
+                  </label>
+                  <input
+                    id="kitchen-search"
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t(locale, 'kitchen.searchPlaceholder')}
+                    className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+              </div>
+
+              {/* Active Alerts Strip (non-color-only) */}
+              {(alertSummary.expiring > 0 || lowOrEmptyCount > 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50/90 border border-amber-200 px-4 py-2.5 text-xs sm:text-sm text-amber-950">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {alertSummary.expiring > 0 && (
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                        {alertSummary.expiring === 1
+                          ? t(locale, 'kitchen.alertExpiringOne')
+                          : t(locale, 'kitchen.alertExpiringMany', {
+                              count: alertSummary.expiring,
+                            })}
+                      </span>
+                    )}
+                    {lowOrEmptyCount > 0 && (
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                        {lowOrEmptyCount === 1
+                          ? t(locale, 'kitchen.alertShoppingOne')
+                          : t(locale, 'kitchen.alertShoppingMany', { count: lowOrEmptyCount })}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('shopping')}
+                    className="text-xs font-bold text-amber-900 underline underline-offset-2 hover:text-amber-950 whitespace-nowrap"
+                  >
+                    {t(locale, 'kitchen.viewShoppingList')}
+                  </button>
+                </div>
+              )}
+
+              {/* Empty Search/Filter Result Notice */}
+              {state.items.length > 0 && hasActiveFilter && filteredItems.length === 0 && (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white border border-slate-200 px-4 py-3 text-sm text-slate-700"
+                >
+                  <span>{t(locale, 'kitchen.noFilterMatch')}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStockFilter('all');
+                      setSearchQuery('');
+                    }}
+                    className="text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2 whitespace-nowrap"
+                  >
+                    {t(locale, 'kitchen.resetFilters')}
+                  </button>
+                </div>
+              )}
+
+              {/* ILLUSTRATED FRIDGE & WOODEN CABINET */}
+              <VisualKitchen
+                locale={locale}
+                items={filteredItems}
+                todayIso={todayIso}
+                iconStyle={state.settings.iconStyle}
+                useTodayMode={useTodayMode}
+                newlyAddedIds={newlyAddedIds}
+                recentFeedback={recentFeedback}
+                mobilePane={mobilePane}
+                shelfLifeOverrides={state.settings.shelfLifeOverrides}
+                onSelectItem={(item) => setSelectedItemId(item.id)}
+                onQuickUseTap={handleQuickUseTap}
+                onDropMoveItem={handleMoveLocation}
+              />
+            </>
+          )}
+
+          {activeTab === 'shopping' && (
+            <ShoppingListView
+              locale={locale}
+              autoEntries={autoShoppingEntries}
+              manualItems={state.manualShoppingList}
+              onToggleAutoCheck={(itemId) =>
+                setState((prev) => ({
+                  ...prev,
+                  checkedAutoShoppingIds: prev.checkedAutoShoppingIds.includes(itemId)
+                    ? prev.checkedAutoShoppingIds.filter((id) => id !== itemId)
+                    : [...prev.checkedAutoShoppingIds, itemId],
+                }))
+              }
+              onRestockItem={handleRestockFull}
+              onAddManualItem={(name, quantityLabel) =>
+                setState((prev) => ({
+                  ...prev,
+                  manualShoppingList: [
+                    { id: `man-${Date.now()}`, name, quantityLabel, checked: false },
+                    ...prev.manualShoppingList,
+                  ],
+                }))
+              }
+              onToggleManualCheck={(id) =>
+                setState((prev) => ({
+                  ...prev,
+                  manualShoppingList: prev.manualShoppingList.map((m) =>
+                    m.id === id ? { ...m, checked: !m.checked } : m
+                  ),
+                }))
+              }
+              onDeleteManualItem={(id) =>
+                setState((prev) => ({
+                  ...prev,
+                  manualShoppingList: prev.manualShoppingList.filter((m) => m.id !== id),
+                }))
+              }
+            />
+          )}
+
+          {activeTab === 'insights' && insights && (
+            <InsightsDashboard
+              locale={locale}
+              insights={insights}
+              selectedCurrency={insightsCurrency}
+              onSelectCurrency={setInsightsCurrency}
+              activeItemCount={alertSummary.active}
+              lowOrExpiringCount={alertSummary.low + alertSummary.expiring}
+            />
+          )}
+
+          {activeTab === 'history' && (
+            <HistoryView
+              locale={locale}
+              items={state.items}
+              usageLog={state.usageLog}
+              receipts={state.receipts}
+              onUndoUsage={handleUndoUsage}
+              onDeleteReceipt={handleDeleteReceipt}
+            />
+          )}
+        </main>
+
+        {/* Fixed Undo Toast so tapping items never shifts the shelves */}
+        {lastUsageToast && (
+          <div
+            role="status"
+            className="fixed bottom-16 md:bottom-4 right-4 left-4 md:left-auto md:max-w-md z-40 flex items-center justify-between gap-3 rounded-xl bg-slate-900 text-white px-4 py-2.5 text-xs sm:text-sm shadow-lg border border-slate-700"
+          >
+            <span className="truncate">{lastUsageToast.message}</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleUndoUsage(lastUsageToast.entryId)}
+                className="inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                {t(locale, 'common.undo')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLastUsageToast(null)}
+                className="text-slate-300 hover:text-white"
+              >
+                {t(locale, 'common.dismiss')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* MOBILE BOTTOM NAVIGATION */}
+        <nav
+          aria-label={t(locale, 'nav.mobileAria')}
+          className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4"
+        >
+          {navItems.map((nav) => {
+            const Icon = nav.icon;
+            const isActive = activeTab === nav.id;
+            return (
+              <button
+                key={nav.id}
+                type="button"
+                onClick={() => setActiveTab(nav.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+                  isActive ? 'text-teal-700' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span>{nav.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* MODALS */}
+        {selectedItem && (
+          <ItemDetailModal
+            locale={locale}
+            item={selectedItem}
+            todayIso={todayIso}
+            iconStyle={state.settings.iconStyle}
+            shelfLifeOverrides={state.settings.shelfLifeOverrides}
+            feedback={recentFeedback[selectedItem.id]}
+            onClose={() => setSelectedItemId(null)}
+            onAdjustQuantity={handleAdjustQuantity}
+            onMoveLocation={(itemId, location) => handleMoveLocation(itemId, location)}
+            onRestockFull={handleRestockFull}
+            onDelete={handleDeleteItem}
+          />
+        )}
+
+        {scannerOpen && (
+          <ReceiptScannerModal
+            locale={locale}
+            defaultCurrency={state.settings.defaultCurrency}
+            existingReceipts={state.receipts}
+            onClose={() => setScannerOpen(false)}
+            onConfirmReceipt={handleConfirmReceipt}
+            onAuthRequired={(code) =>
+              setAuth({
+                status: code === 403 ? 'forbidden' : 'unauthenticated',
+                user: null,
+                deniedEmail: auth.user?.email ?? null,
+              })
+            }
+          />
+        )}
+
+        {settingsOpen && (
+          <SettingsModal
+            locale={locale}
+            onChangeLocale={handleChangeLocale}
+            state={state}
+            userEmail={auth.user?.email ?? null}
+            onSignOut={() => triggerSignOut(locale)}
+            onClose={() => setSettingsOpen(false)}
+            onUpdateSettings={handleUpdateSettings}
+            onImportState={(nextState) => setState(nextState)}
+            onImportCsvItems={(imported) =>
+              setState((prev) => ({
+                ...prev,
+                items: [...imported, ...prev.items],
+              }))
+            }
+            onClearAll={() =>
+              setState((prev) => ({
+                ...prev,
+                items: [],
+                receipts: [],
+                usageLog: [],
+                checkedAutoShoppingIds: [],
+              }))
+            }
+          />
+        )}
+      </div>
     </MotionConfig>
   );
 }

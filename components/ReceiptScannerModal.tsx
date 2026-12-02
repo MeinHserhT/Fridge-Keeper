@@ -25,22 +25,22 @@ import type {
   StorageLocation,
 } from '@/lib/types';
 import {
-  CATEGORY_LABELS,
   classifyItemHeuristic,
   computeScaledDimensions,
   DEFAULT_CURRENCY,
   findDuplicateReceipt,
   formatMoney,
   getTodayIso,
-  LANGUAGE_LABELS,
   reconcileReceiptTotal,
   roundMoney,
   SUPPORTED_CURRENCIES,
   VALID_CATEGORIES,
   VALID_UNITS,
 } from '@/lib/inventory-logic';
+import { getCategoryLabel, getLanguageLabel, t, type Locale } from '@/lib/i18n';
 
 interface ReceiptScannerModalProps {
+  locale: Locale;
   defaultCurrency: string;
   existingReceipts?: ReceiptRecord[];
   onClose: () => void;
@@ -73,7 +73,7 @@ function createBlankLine(id: string): ParsedReceiptLine {
     location: 'CABINET',
     iconKey: 'box',
     emoji: '📦',
-    shelfLifeDays: 30,
+    shelfLifeDays: 14,
   };
 }
 
@@ -121,8 +121,8 @@ async function resizeAndCropImage(
     const img = await loadImage(src);
     const sx = Math.round((crop.left / 100) * img.naturalWidth);
     const sy = Math.round((crop.top / 100) * img.naturalHeight);
-    const sw = Math.max(40, Math.round(img.naturalWidth * (1 - (crop.left + crop.right) / 100)));
-    const sh = Math.max(40, Math.round(img.naturalHeight * (1 - (crop.top + crop.bottom) / 100)));
+    const sw = Math.max(20, Math.round(((100 - crop.left - crop.right) / 100) * img.naturalWidth));
+    const sh = Math.max(20, Math.round(((100 - crop.top - crop.bottom) / 100) * img.naturalHeight));
 
     const scaled = computeScaledDimensions(sw, sh);
     const canvas = document.createElement('canvas');
@@ -132,19 +132,23 @@ async function resizeAndCropImage(
     if (!ctx) {
       return { base64: src, mimeType, decodedOnCanvas: false };
     }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, scaled.width, scaled.height);
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, scaled.width, scaled.height);
+
+    // Retry with lower JPEG quality if still near the 4 MB request cap
     let dataUrl = canvas.toDataURL('image/jpeg', 0.85);
     if (dataUrl.length > MAX_UPLOAD_BASE64_LENGTH) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.72);
     }
     return { base64: dataUrl, mimeType: 'image/jpeg', decodedOnCanvas: true };
   } catch {
-    // Undecodable format (e.g., HEIC in Chromium): pass through only if small enough
     return { base64: src, mimeType, decodedOnCanvas: false };
   }
 }
 
 export default function ReceiptScannerModal({
+  locale,
   defaultCurrency,
   existingReceipts = [],
   onClose,
@@ -189,12 +193,10 @@ export default function ReceiptScannerModal({
   );
 
   const currencyOptions = useMemo(() => {
-    const list: string[] = [...SUPPORTED_CURRENCIES];
     const current = (draft.currency || DEFAULT_CURRENCY).toUpperCase();
-    if (current && !list.includes(current)) {
-      list.unshift(current);
-    }
-    return list;
+    return (SUPPORTED_CURRENCIES as readonly string[]).includes(current)
+      ? [...SUPPORTED_CURRENCIES]
+      : [current, ...SUPPORTED_CURRENCIES];
   }, [draft.currency]);
 
   const handleClose = () => {
@@ -204,11 +206,18 @@ export default function ReceiptScannerModal({
 
   const handleFileSelected = (file: File | null | undefined) => {
     if (!file || isScanning) return;
+    const isHeic =
+      file.type === 'image/heic' ||
+      file.type === 'image/heif' ||
+      /\.(heic|heif)$/i.test(file.name);
+    if (!file.type.startsWith('image/') && !isHeic) {
+      setScanError(t(locale, 'scan.errImageOnly'));
+      return;
+    }
+
     setScanError(null);
     setImageFileName(file.name);
-    const mime =
-      file.type || (file.name.toLowerCase().endsWith('.heic') ? 'image/heic' : 'image/jpeg');
-    setImageMimeType(mime);
+    setImageMimeType(file.type || (isHeic ? 'image/heic' : 'image/jpeg'));
     setCrop(DEFAULT_CROP);
     setShowCropControls(false);
 
@@ -224,6 +233,9 @@ export default function ReceiptScannerModal({
       }
       setImageDataUrl(rawUrl);
     };
+    reader.onerror = () => {
+      setScanError(t(locale, 'scan.errReadFailed'));
+    };
     reader.readAsDataURL(file);
   };
 
@@ -237,17 +249,19 @@ export default function ReceiptScannerModal({
       setImageMimeType('image/jpeg');
       setCrop(DEFAULT_CROP);
     } catch {
-      setScanError('Could not rotate this image format in your browser.');
+      setScanError(t(locale, 'scan.errRotateFailed'));
     } finally {
       setIsRotating(false);
     }
   };
 
-  const handleRunAiScan = async () => {
-    if (!imageDataUrl || isScanning) {
-      if (!imageDataUrl) setScanError('Please upload a receipt photo first.');
+  const handleRunScan = async () => {
+    if (!imageDataUrl) {
+      setScanError(t(locale, 'scan.errNoImage'));
       return;
     }
+    if (isScanning) return;
+
     setIsScanning(true);
     setScanError(null);
 
@@ -256,12 +270,12 @@ export default function ReceiptScannerModal({
     const timeoutId = window.setTimeout(() => controller.abort(), SCAN_TIMEOUT_MS);
 
     try {
-      const processed = await resizeAndCropImage(imageDataUrl, imageMimeType, crop);
-      if (processed.base64.length > MAX_UPLOAD_BASE64_LENGTH) {
+      const prepared = await resizeAndCropImage(imageDataUrl, imageMimeType, crop);
+      if (prepared.base64.length > MAX_UPLOAD_BASE64_LENGTH) {
         setScanError(
-          processed.decodedOnCanvas
-            ? 'Receipt image is still over 4 MB after resizing. Please crop out the background or retake the photo.'
-            : 'This HEIC photo is too large and cannot be resized by your browser. Please retake it with the Use Camera button.'
+          prepared.decodedOnCanvas
+            ? t(locale, 'scan.errTooLarge')
+            : t(locale, 'scan.errHeicTooLarge')
         );
         return;
       }
@@ -271,15 +285,15 @@ export default function ReceiptScannerModal({
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          imageBase64: processed.base64,
-          mimeType: processed.mimeType,
+          imageBase64: prepared.base64,
+          mimeType: prepared.mimeType,
           clientDate: getTodayIso(),
         }),
       });
 
       if (res.status === 401 || res.status === 403) {
         onAuthRequired?.(res.status);
-        onClose();
+        handleClose();
         return;
       }
 
@@ -288,15 +302,13 @@ export default function ReceiptScannerModal({
         data = (await res.json()) as { draft?: ParsedReceiptDraft; error?: string };
       } catch {
         setScanError(
-          res.status === 413
-            ? 'Receipt image is too large (max 4 MB). Please crop or retake the photo.'
-            : 'The server returned an unexpected response while scanning. Please try again.'
+          res.status === 413 ? t(locale, 'scan.errTooLarge') : t(locale, 'scan.errUnexpected')
         );
         return;
       }
 
       if (!res.ok || !data?.draft) {
-        setScanError(data?.error || 'Could not extract items from this receipt.');
+        setScanError(data?.error || t(locale, 'scan.errExtractFailed'));
         return;
       }
 
@@ -304,9 +316,9 @@ export default function ReceiptScannerModal({
       setStep('review');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setScanError('Scanning timed out after 60 seconds. Please try again or enter items manually.');
+        setScanError(t(locale, 'scan.errTimeout'));
       } else {
-        setScanError('Network error while scanning receipt. Check your connection and try again.');
+        setScanError(t(locale, 'scan.errNetwork'));
       }
     } finally {
       window.clearTimeout(timeoutId);
@@ -320,12 +332,13 @@ export default function ReceiptScannerModal({
   const handleManualEntryStart = () => {
     if (isScanning) return;
     setScanError(null);
+    setDuplicateMatch(null);
     setDraft({
       storeName: '',
       purchaseDate: getTodayIso(),
       currency: defaultCurrency || DEFAULT_CURRENCY,
       receiptTotal: 0,
-      detectedLanguage: 'en',
+      detectedLanguage: locale,
       items: [createBlankLine(`manual-${Date.now()}`)],
     });
     setStep('review');
@@ -359,8 +372,13 @@ export default function ReceiptScannerModal({
       ...prev,
       items: prev.items.map((row) => {
         if (row.id !== lineId || row.category !== 'other') return row;
-        if (!row.originalName.trim() && !row.englishName.trim()) return row;
-        const inferred = classifyItemHeuristic(row.originalName, row.englishName);
+        if (!row.originalName.trim() && !row.englishName.trim() && !row.vietnameseName?.trim()) {
+          return row;
+        }
+        const inferred = classifyItemHeuristic(
+          row.originalName || row.vietnameseName || '',
+          row.englishName || row.vietnameseName || ''
+        );
         if (inferred.category === 'other') return row;
         return {
           ...row,
@@ -390,7 +408,12 @@ export default function ReceiptScannerModal({
 
   const handleConfirm = (forceDuplicate = false) => {
     const validItems = draft.items
-      .filter((i) => i.originalName.trim().length > 0 || i.englishName.trim().length > 0)
+      .filter(
+        (i) =>
+          i.originalName.trim().length > 0 ||
+          i.englishName.trim().length > 0 ||
+          (i.vietnameseName?.trim().length ?? 0) > 0
+      )
       .map((i) => ({
         ...i,
         quantity: Number.isFinite(i.quantity) && i.quantity > 0 ? i.quantity : 1,
@@ -398,7 +421,7 @@ export default function ReceiptScannerModal({
         lineTotal: Number.isFinite(i.lineTotal) && i.lineTotal >= 0 ? i.lineTotal : 0,
       }));
     if (validItems.length === 0) {
-      setScanError('Add at least one grocery item before confirming.');
+      setScanError(t(locale, 'scan.errNoItems'));
       return;
     }
     const purchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(draft.purchaseDate)
@@ -425,6 +448,19 @@ export default function ReceiptScannerModal({
   };
 
   const canOpenReview = draft.items.length > 0;
+  const displayNameForRow = (row: ParsedReceiptLine) =>
+    locale === 'vi' ? (row.vietnameseName ?? row.englishName) : row.englishName;
+
+  const updateDisplayName = (row: ParsedReceiptLine, value: string) => {
+    if (locale === 'vi') {
+      updateLine(row.id, {
+        vietnameseName: value,
+        englishName: row.englishName || value,
+      });
+    } else {
+      updateLine(row.id, { englishName: value });
+    }
+  };
 
   return (
     <div
@@ -438,26 +474,24 @@ export default function ReceiptScannerModal({
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-200">
           <div>
             <h2 id="scanner-modal-title" className="text-lg font-bold text-slate-900">
-              {step === 'upload' ? 'Upload Grocery Receipt' : 'Review & Edit Receipt Items'}
+              {step === 'upload' ? t(locale, 'scan.titleUpload') : t(locale, 'scan.titleReview')}
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              {step === 'upload'
-                ? 'Photos are resized before upload and sent to our server and Google (Gemini) to read. Images are not saved.'
-                : 'Check product names, quantities, and fridge or cabinet placement before stocking'}
+              {step === 'upload' ? t(locale, 'scan.subUpload') : t(locale, 'scan.subReview')}
             </p>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Close receipt scanner"
-            className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors"
+            aria-label={t(locale, 'scan.closeAria')}
+            className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Step Indicator */}
-        <div className="flex items-center gap-4 px-5 py-2.5 bg-slate-50 border-b border-slate-100 text-xs font-medium">
+        <div className="flex items-center gap-3 px-5 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-medium overflow-x-auto">
           <button
             type="button"
             disabled={isScanning}
@@ -466,9 +500,11 @@ export default function ReceiptScannerModal({
               step === 'upload' ? 'text-teal-800 font-bold' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            1. Upload &amp; Crop Photo
+            {t(locale, 'scan.step1')}
           </button>
-          <span className="text-slate-400" aria-hidden="true">/</span>
+          <span className="text-slate-400" aria-hidden="true">
+            /
+          </span>
           <button
             type="button"
             disabled={!canOpenReview || isScanning}
@@ -483,7 +519,7 @@ export default function ReceiptScannerModal({
                   : 'text-slate-400'
             }`}
           >
-            2. Review &amp; Categorize
+            {t(locale, 'scan.step2')}
           </button>
         </div>
 
@@ -522,36 +558,35 @@ export default function ReceiptScannerModal({
                 >
                   <Upload className="w-8 h-8 text-teal-700 mx-auto mb-2.5" />
                   <p className="text-sm font-semibold text-slate-900">
-                    Drag &amp; drop a grocery receipt photo
+                    {t(locale, 'scan.dropzoneTitle')}
                   </p>
-                  <p className="text-xs text-slate-600 mt-1">
-                    JPG, PNG, WebP, or HEIC (auto-resized under 4 MB before upload)
-                  </p>
+                  <p className="text-xs text-slate-500 mt-1">{t(locale, 'scan.dropzoneSub')}</p>
 
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                     <button
                       type="button"
                       disabled={isScanning}
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 transition-colors whitespace-nowrap"
+                      className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
                     >
-                      Choose Image
+                      <Upload className="w-4 h-4" />
+                      {t(locale, 'scan.uploadPhoto')}
                     </button>
                     <button
                       type="button"
                       disabled={isScanning}
                       onClick={() => cameraInputRef.current?.click()}
-                      className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                      className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
                     >
-                      <Camera className="w-3.5 h-3.5" />
-                      Use Camera
+                      <Camera className="w-4 h-4" />
+                      {t(locale, 'scan.takePhoto')}
                     </button>
                   </div>
 
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+                    accept="image/*,.heic,.heif"
                     className="hidden"
                     onChange={(e) => {
                       handleFileSelected(e.target.files?.[0]);
@@ -572,13 +607,10 @@ export default function ReceiptScannerModal({
                 </div>
 
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5">
-                  <p className="font-semibold text-slate-800">Sorting rules applied automatically</p>
-                  <p>
-                    Fresh meat, fish, eggs, fresh dairy, fruit and vegetables go to the{' '}
-                    <strong>Fridge</strong>. Frozen items and ice cream go to the{' '}
-                    <strong>Freezer</strong>. Dry goods, noodles, spices, sauces, UHT/canned drinks,
-                    onions, garlic, potatoes and household items go to the <strong>Cabinet</strong>.
+                  <p className="font-semibold text-slate-800">
+                    {t(locale, 'scan.sortingRulesTitle')}
                   </p>
+                  <p>{t(locale, 'scan.sortingRulesBody')}</p>
                 </div>
 
                 <button
@@ -587,7 +619,7 @@ export default function ReceiptScannerModal({
                   onClick={handleManualEntryStart}
                   className="text-xs font-semibold text-teal-800 hover:text-teal-950 disabled:opacity-45 underline underline-offset-2 text-left pt-1"
                 >
-                  Skip photo and type receipt items manually
+                  {t(locale, 'scan.manualEntryLink')}
                 </button>
               </div>
 
@@ -595,28 +627,28 @@ export default function ReceiptScannerModal({
               <div className="lg:col-span-7 flex flex-col rounded-2xl border border-slate-200 bg-slate-50/80 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white border-b border-slate-200">
                   <span className="text-xs font-semibold text-slate-700 truncate max-w-[200px]">
-                    {imageFileName || 'Receipt Preview'}
+                    {imageFileName || t(locale, 'scan.previewPlaceholder')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
                       onClick={() => handleRotate(-90)}
-                      aria-label="Rotate receipt left 90 degrees"
+                      aria-label={t(locale, 'scan.rotateLeftAria')}
                       className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      Rotate left
+                      {t(locale, 'scan.rotateLeft')}
                     </button>
                     <button
                       type="button"
                       disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
                       onClick={() => handleRotate(90)}
-                      aria-label="Rotate receipt right 90 degrees"
+                      aria-label={t(locale, 'scan.rotateRightAria')}
                       className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
                     >
                       <RotateCw className="w-3.5 h-3.5" />
-                      Rotate right
+                      {t(locale, 'scan.rotateRight')}
                     </button>
                     <button
                       type="button"
@@ -630,7 +662,7 @@ export default function ReceiptScannerModal({
                       }`}
                     >
                       <Crop className="w-3.5 h-3.5" />
-                      Crop
+                      {t(locale, 'scan.crop')}
                     </button>
                   </div>
                 </div>
@@ -643,7 +675,7 @@ export default function ReceiptScannerModal({
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={imageDataUrl}
-                          alt="Uploaded grocery receipt preview"
+                          alt={t(locale, 'scan.previewPlaceholder')}
                           referrerPolicy="no-referrer"
                           className="max-h-[330px] max-w-full object-contain rounded-lg shadow border border-slate-200"
                         />
@@ -667,30 +699,34 @@ export default function ReceiptScannerModal({
                     ) : (
                       <div className="text-center text-slate-600 px-4 py-8 max-w-xs">
                         <p className="text-sm font-semibold text-slate-800">{imageFileName}</p>
-                        <p className="text-xs mt-1">
-                          Preview and crop are unavailable for HEIC in this browser, but you can
-                          still scan it directly if under 4 MB.
-                        </p>
+                        <p className="text-xs mt-1">{t(locale, 'scan.heicNote')}</p>
                       </div>
                     )
                   ) : (
                     <div className="text-center text-slate-500 py-10">
                       <ScanLine className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                      <p className="text-sm font-medium text-slate-600">No receipt image yet</p>
-                      <p className="text-xs mt-1">
-                        Choose a receipt photo or take one with your camera on the left
+                      <p className="text-sm font-medium text-slate-600">
+                        {t(locale, 'scan.noImageTitle')}
                       </p>
+                      <p className="text-xs mt-1">{t(locale, 'scan.noImageSub')}</p>
                     </div>
                   )}
                 </div>
 
-                {/* Adjustable Crop Margin Sliders */}
+                {/* Optional Crop Sliders */}
                 {showCropControls && imageDataUrl && canTransformImage && (
                   <div className="px-4 py-3 bg-white border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    {(['top', 'bottom', 'left', 'right'] as const).map((edge) => (
+                    {(
+                      [
+                        ['top', 'scan.cropTop'],
+                        ['bottom', 'scan.cropBottom'],
+                        ['left', 'scan.cropLeft'],
+                        ['right', 'scan.cropRight'],
+                      ] as const
+                    ).map(([edge, key]) => (
                       <label key={edge} className="flex flex-col gap-1">
-                        <span className="font-medium text-slate-600 capitalize">
-                          Trim {edge}: <span className="font-mono">{crop[edge]}%</span>
+                        <span className="font-medium text-slate-600">
+                          {t(locale, key, { pct: crop[edge] })}
                         </span>
                         <input
                           type="range"
@@ -707,23 +743,36 @@ export default function ReceiptScannerModal({
                   </div>
                 )}
 
-                {/* Scan Action Bar */}
-                <div className="px-4 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5">
+                <div className="px-4 py-3 bg-white border-t border-slate-200 flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={
+                      isScanning ||
+                      (crop.top === 0 &&
+                        crop.bottom === 0 &&
+                        crop.left === 0 &&
+                        crop.right === 0)
+                    }
+                    onClick={() => setCrop(DEFAULT_CROP)}
+                    className="text-xs text-slate-600 hover:text-slate-900 disabled:opacity-40"
+                  >
+                    {t(locale, 'scan.resetCrop')}
+                  </button>
                   <button
                     type="button"
                     disabled={!imageDataUrl || isScanning || isRotating}
-                    onClick={handleRunAiScan}
-                    className="min-h-[42px] px-5 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-45 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                    onClick={handleRunScan}
+                    className="min-h-[42px] px-5 py-2 text-sm font-semibold rounded-xl bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-45 inline-flex items-center gap-2 transition-colors"
                   >
                     {isScanning ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Reading receipt...
+                        {t(locale, 'scan.readingReceipt')}
                       </>
                     ) : (
                       <>
                         <ScanLine className="w-4 h-4" />
-                        Scan receipt
+                        {t(locale, 'scan.scanReceiptBtn')}
                       </>
                     )}
                   </button>
@@ -736,17 +785,21 @@ export default function ReceiptScannerModal({
               {/* Receipt Metadata Inputs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-50 rounded-xl p-4 border border-slate-200">
                 <label className="flex flex-col gap-1 lg:col-span-2">
-                  <span className="text-xs font-medium text-slate-600">Store Name</span>
+                  <span className="text-xs font-medium text-slate-600">
+                    {t(locale, 'scan.storeName')}
+                  </span>
                   <input
                     type="text"
                     value={draft.storeName}
                     onChange={(e) => setDraft({ ...draft, storeName: e.target.value })}
-                    placeholder="e.g. Jaya Grocer, Lotus's, AEON"
+                    placeholder={t(locale, 'scan.storePlaceholder')}
                     className="min-h-[38px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-slate-600">Purchase Date</span>
+                  <span className="text-xs font-medium text-slate-600">
+                    {t(locale, 'scan.purchaseDate')}
+                  </span>
                   <input
                     type="date"
                     value={draft.purchaseDate}
@@ -755,7 +808,9 @@ export default function ReceiptScannerModal({
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-slate-600">Currency</span>
+                  <span className="text-xs font-medium text-slate-600">
+                    {t(locale, 'scan.currency')}
+                  </span>
                   <select
                     value={draft.currency}
                     onChange={(e) => setDraft({ ...draft, currency: e.target.value })}
@@ -769,7 +824,9 @@ export default function ReceiptScannerModal({
                   </select>
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-slate-600">Receipt Total</span>
+                  <span className="text-xs font-medium text-slate-600">
+                    {t(locale, 'scan.receiptTotal')}
+                  </span>
                   <input
                     type="number"
                     step="any"
@@ -800,15 +857,19 @@ export default function ReceiptScannerModal({
                   )}
                   <span className="font-medium">
                     {reconciliation.matches
-                      ? `Line items match receipt total (${formatMoney(reconciliation.itemsSum, draft.currency)}).`
-                      : `Items sum: ${formatMoney(reconciliation.itemsSum, draft.currency)}. Receipt total: ${formatMoney(reconciliation.receiptTotal, draft.currency)}. The difference comes from skipped non-item lines such as bags, discounts, tax, or rounding.`}
+                      ? t(locale, 'scan.itemsSumMatch', {
+                          sum: formatMoney(reconciliation.itemsSum, draft.currency),
+                          total: formatMoney(reconciliation.receiptTotal, draft.currency),
+                        })
+                      : t(locale, 'scan.itemsSumDiff', {
+                          sum: formatMoney(reconciliation.itemsSum, draft.currency),
+                          total: formatMoney(reconciliation.receiptTotal, draft.currency),
+                          diff: formatMoney(Math.abs(reconciliation.difference), draft.currency),
+                        })}
                   </span>
                 </div>
                 <span className="text-xs text-slate-600 whitespace-nowrap">
-                  Language:{' '}
-                  <strong>
-                    {LANGUAGE_LABELS[draft.detectedLanguage] ?? draft.detectedLanguage.toUpperCase()}
-                  </strong>
+                  <strong>{getLanguageLabel(draft.detectedLanguage, locale)}</strong>
                 </span>
               </div>
 
@@ -823,7 +884,7 @@ export default function ReceiptScannerModal({
                       <div className="flex-1 space-y-2">
                         <label className="block">
                           <span className="text-[11px] font-medium text-slate-600">
-                            Printed Name
+                            {t(locale, 'scan.receiptPrintLabel')}
                           </span>
                           <input
                             type="text"
@@ -832,22 +893,26 @@ export default function ReceiptScannerModal({
                               updateLine(row.id, { originalName: e.target.value })
                             }
                             onBlur={() => inferCategoryOnBlur(row.id)}
-                            placeholder="e.g. MAGGI KARI 5X79G"
+                            placeholder={t(locale, 'scan.receiptPrintPlaceholder')}
                             className="mt-0.5 w-full min-h-[40px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </label>
                         <label className="block">
                           <span className="text-[11px] font-medium text-slate-600">
-                            Display Name
+                            {locale === 'vi'
+                              ? t(locale, 'scan.vietnameseNameLabel')
+                              : t(locale, 'scan.englishNameLabel')}
                           </span>
                           <input
                             type="text"
-                            value={row.englishName}
-                            onChange={(e) =>
-                              updateLine(row.id, { englishName: e.target.value })
-                            }
+                            value={displayNameForRow(row)}
+                            onChange={(e) => updateDisplayName(row, e.target.value)}
                             onBlur={() => inferCategoryOnBlur(row.id)}
-                            placeholder="e.g. Curry Instant Noodles"
+                            placeholder={
+                              locale === 'vi'
+                                ? t(locale, 'scan.vietnameseNamePlaceholder')
+                                : t(locale, 'scan.englishNamePlaceholder')
+                            }
                             className="mt-0.5 w-full min-h-[40px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </label>
@@ -855,7 +920,9 @@ export default function ReceiptScannerModal({
                       <button
                         type="button"
                         onClick={() => handleDeleteLine(row.id)}
-                        aria-label={`Remove line ${row.englishName || row.originalName || 'item'}`}
+                        aria-label={t(locale, 'scan.removeLineAria', {
+                          name: displayNameForRow(row) || row.originalName || 'item',
+                        })}
                         className="min-w-[40px] min-h-[40px] rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors shrink-0 mt-4"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -864,7 +931,9 @@ export default function ReceiptScannerModal({
 
                     <div className="grid grid-cols-3 gap-2">
                       <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">Qty</span>
+                        <span className="text-[11px] font-medium text-slate-600">
+                          {t(locale, 'scan.colQty')}
+                        </span>
                         <input
                           type="number"
                           step="any"
@@ -877,7 +946,9 @@ export default function ReceiptScannerModal({
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">Unit</span>
+                        <span className="text-[11px] font-medium text-slate-600">
+                          {t(locale, 'scan.colUnit')}
+                        </span>
                         <select
                           value={row.unit}
                           onChange={(e) =>
@@ -893,7 +964,9 @@ export default function ReceiptScannerModal({
                         </select>
                       </label>
                       <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">Total</span>
+                        <span className="text-[11px] font-medium text-slate-600">
+                          {t(locale, 'scan.colLineTotal')}
+                        </span>
                         <input
                           type="number"
                           step="any"
@@ -909,7 +982,9 @@ export default function ReceiptScannerModal({
 
                     <div className="grid grid-cols-2 gap-2">
                       <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">Location</span>
+                        <span className="text-[11px] font-medium text-slate-600">
+                          {t(locale, 'scan.colStorage')}
+                        </span>
                         <select
                           value={row.location}
                           onChange={(e) =>
@@ -917,13 +992,15 @@ export default function ReceiptScannerModal({
                           }
                           className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
                         >
-                          <option value="FRIDGE">Fridge</option>
-                          <option value="FREEZER">Freezer</option>
-                          <option value="CABINET">Cabinet</option>
+                          <option value="FRIDGE">{t(locale, 'scan.storageFridge')}</option>
+                          <option value="FREEZER">{t(locale, 'scan.storageFreezer')}</option>
+                          <option value="CABINET">{t(locale, 'scan.storageCabinet')}</option>
                         </select>
                       </label>
                       <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">Category</span>
+                        <span className="text-[11px] font-medium text-slate-600">
+                          {t(locale, 'scan.colCategory')}
+                        </span>
                         <select
                           value={row.category}
                           onChange={(e) =>
@@ -933,7 +1010,7 @@ export default function ReceiptScannerModal({
                         >
                           {VALID_CATEGORIES.map((c) => (
                             <option key={c} value={c}>
-                              {CATEGORY_LABELS[c]}
+                              {getCategoryLabel(c, locale)}
                             </option>
                           ))}
                         </select>
@@ -948,15 +1025,25 @@ export default function ReceiptScannerModal({
                 <table className="w-full text-left border-collapse min-w-[880px]">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                      <th className="py-2.5 px-3 min-w-[175px]">Printed Name</th>
-                      <th className="py-2.5 px-3 min-w-[175px]">Display Name</th>
-                      <th className="py-2.5 px-2 w-16 text-right">Qty</th>
-                      <th className="py-2.5 px-2 w-20">Unit</th>
-                      <th className="py-2.5 px-2 w-24 text-right">Unit Price</th>
-                      <th className="py-2.5 px-2 w-24 text-right">Line Total</th>
-                      <th className="py-2.5 px-2 w-28">Location</th>
-                      <th className="py-2.5 px-2 w-32">Category</th>
-                      <th className="py-2.5 px-2 w-14 text-center">Remove</th>
+                      <th className="py-2.5 px-3 min-w-[175px]">
+                        {t(locale, 'scan.receiptPrintLabel')}
+                      </th>
+                      <th className="py-2.5 px-3 min-w-[175px]">
+                        {t(locale, 'scan.colProductName')}
+                      </th>
+                      <th className="py-2.5 px-2 w-16 text-right">{t(locale, 'scan.colQty')}</th>
+                      <th className="py-2.5 px-2 w-20">{t(locale, 'scan.colUnit')}</th>
+                      <th className="py-2.5 px-2 w-24 text-right">
+                        {t(locale, 'scan.colUnitPrice')}
+                      </th>
+                      <th className="py-2.5 px-2 w-24 text-right">
+                        {t(locale, 'scan.colLineTotal')}
+                      </th>
+                      <th className="py-2.5 px-2 w-28">{t(locale, 'scan.colStorage')}</th>
+                      <th className="py-2.5 px-2 w-32">{t(locale, 'scan.colCategory')}</th>
+                      <th className="py-2.5 px-2 w-16 text-center">
+                        {t(locale, 'scan.colAction')}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
@@ -965,26 +1052,28 @@ export default function ReceiptScannerModal({
                         <td className="py-2 px-3">
                           <input
                             type="text"
-                            aria-label="Printed item name"
+                            aria-label={t(locale, 'scan.receiptPrintLabel')}
                             value={row.originalName}
                             onChange={(e) =>
                               updateLine(row.id, { originalName: e.target.value })
                             }
                             onBlur={() => inferCategoryOnBlur(row.id)}
-                            placeholder="e.g. SUSU SEGAR 1L"
+                            placeholder={t(locale, 'scan.receiptPrintPlaceholder')}
                             className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </td>
                         <td className="py-2 px-3">
                           <input
                             type="text"
-                            aria-label="Display item name"
-                            value={row.englishName}
-                            onChange={(e) =>
-                              updateLine(row.id, { englishName: e.target.value })
-                            }
+                            aria-label={t(locale, 'scan.colProductName')}
+                            value={displayNameForRow(row)}
+                            onChange={(e) => updateDisplayName(row, e.target.value)}
                             onBlur={() => inferCategoryOnBlur(row.id)}
-                            placeholder="e.g. Fresh Milk"
+                            placeholder={
+                              locale === 'vi'
+                                ? t(locale, 'scan.vietnameseNamePlaceholder')
+                                : t(locale, 'scan.englishNamePlaceholder')
+                            }
                             className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </td>
@@ -993,7 +1082,7 @@ export default function ReceiptScannerModal({
                             type="number"
                             step="any"
                             min="0.01"
-                            aria-label={`Quantity for ${row.englishName || 'item'}`}
+                            aria-label={t(locale, 'scan.colQty')}
                             value={row.quantity}
                             onChange={(e) =>
                               updateLine(row.id, { quantity: Number(e.target.value) || 0 })
@@ -1003,7 +1092,7 @@ export default function ReceiptScannerModal({
                         </td>
                         <td className="py-2 px-2">
                           <select
-                            aria-label={`Unit for ${row.englishName || 'item'}`}
+                            aria-label={t(locale, 'scan.colUnit')}
                             value={row.unit}
                             onChange={(e) =>
                               updateLine(row.id, { unit: e.target.value as GroceryUnit })
@@ -1022,7 +1111,7 @@ export default function ReceiptScannerModal({
                             type="number"
                             step="any"
                             min="0"
-                            aria-label={`Unit price for ${row.englishName || 'item'}`}
+                            aria-label={t(locale, 'scan.colUnitPrice')}
                             value={row.unitPrice}
                             onChange={(e) =>
                               updateLine(row.id, { unitPrice: Number(e.target.value) || 0 })
@@ -1035,7 +1124,7 @@ export default function ReceiptScannerModal({
                             type="number"
                             step="any"
                             min="0"
-                            aria-label={`Line total for ${row.englishName || 'item'}`}
+                            aria-label={t(locale, 'scan.colLineTotal')}
                             value={row.lineTotal}
                             onChange={(e) =>
                               updateLine(row.id, { lineTotal: Number(e.target.value) || 0 })
@@ -1045,7 +1134,7 @@ export default function ReceiptScannerModal({
                         </td>
                         <td className="py-2 px-2">
                           <select
-                            aria-label={`Storage location for ${row.englishName || 'item'}`}
+                            aria-label={t(locale, 'scan.colStorage')}
                             value={row.location}
                             onChange={(e) =>
                               updateLine(row.id, {
@@ -1054,14 +1143,14 @@ export default function ReceiptScannerModal({
                             }
                             className="w-full px-1.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
                           >
-                            <option value="FRIDGE">Fridge</option>
-                            <option value="FREEZER">Freezer</option>
-                            <option value="CABINET">Cabinet</option>
+                            <option value="FRIDGE">{t(locale, 'scan.storageFridge')}</option>
+                            <option value="FREEZER">{t(locale, 'scan.storageFreezer')}</option>
+                            <option value="CABINET">{t(locale, 'scan.storageCabinet')}</option>
                           </select>
                         </td>
                         <td className="py-2 px-2">
                           <select
-                            aria-label={`Category for ${row.englishName || 'item'}`}
+                            aria-label={t(locale, 'scan.colCategory')}
                             value={row.category}
                             onChange={(e) =>
                               updateLine(row.id, {
@@ -1072,7 +1161,7 @@ export default function ReceiptScannerModal({
                           >
                             {VALID_CATEGORIES.map((c) => (
                               <option key={c} value={c}>
-                                {CATEGORY_LABELS[c]}
+                                {getCategoryLabel(c, locale)}
                               </option>
                             ))}
                           </select>
@@ -1081,7 +1170,9 @@ export default function ReceiptScannerModal({
                           <button
                             type="button"
                             onClick={() => handleDeleteLine(row.id)}
-                            aria-label={`Remove line ${row.englishName || row.originalName || 'item'}`}
+                            aria-label={t(locale, 'scan.removeLineAria', {
+                              name: displayNameForRow(row) || row.originalName || 'item',
+                            })}
                             className="min-w-[36px] min-h-[36px] rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1099,7 +1190,7 @@ export default function ReceiptScannerModal({
                 className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-teal-800 border border-teal-200 bg-teal-50/70 hover:bg-teal-100 rounded-lg inline-flex items-center gap-1.5 transition-colors"
               >
                 <Plus className="w-4 h-4" />
-                Add Missing Item
+                {t(locale, 'scan.addMissingItem')}
               </button>
             </div>
           )}
@@ -1116,10 +1207,11 @@ export default function ReceiptScannerModal({
                 <div className="flex items-start gap-2 min-w-0">
                   <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                   <span>
-                    This receipt matches an existing one ({duplicateMatch.storeName},{' '}
-                    {duplicateMatch.purchaseDate},{' '}
-                    {formatMoney(duplicateMatch.receiptTotal, duplicateMatch.currency)}). Add
-                    anyway?
+                    {t(locale, 'scan.duplicateAlert', {
+                      store: duplicateMatch.storeName,
+                      date: duplicateMatch.purchaseDate,
+                      total: formatMoney(duplicateMatch.receiptTotal, duplicateMatch.currency),
+                    })}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -1128,14 +1220,14 @@ export default function ReceiptScannerModal({
                     onClick={() => handleConfirm(true)}
                     className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-700 text-white hover:bg-amber-800 transition-colors"
                   >
-                    Add anyway
+                    {t(locale, 'scan.addAnyway')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setDuplicateMatch(null)}
-                    className="min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
+                    className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
                   >
-                    Cancel
+                    {t(locale, 'common.cancel')}
                   </button>
                 </div>
               </div>
@@ -1149,18 +1241,19 @@ export default function ReceiptScannerModal({
                 }}
                 className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors"
               >
-                Back to Photo
+                {t(locale, 'scan.backToPhoto')}
               </button>
               <div className="flex items-center gap-3">
                 <span className="text-xs text-slate-600 font-mono tabular-nums hidden sm:inline">
-                  {draft.items.length} items · {formatMoney(reconciliation.itemsSum, draft.currency)}
+                  {t(locale, 'common.itemsCount', { count: draft.items.length })} ·{' '}
+                  {formatMoney(reconciliation.itemsSum, draft.currency)}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleConfirm(false)}
                   className="min-h-[42px] px-5 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap"
                 >
-                  Confirm &amp; Stock Kitchen ({draft.items.length})
+                  {t(locale, 'scan.confirmStock', { count: draft.items.length })}
                 </button>
               </div>
             </div>

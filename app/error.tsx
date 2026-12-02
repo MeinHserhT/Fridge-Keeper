@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { getInitialLocale, t, type Locale } from '@/lib/i18n';
 
 export default function AppError({
   reset,
@@ -9,6 +10,13 @@ export default function AppError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const [locale, setLocale] = useState<Locale>('en');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLocale(getInitialLocale()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#F6F8F9] p-4">
       <div
@@ -19,11 +27,8 @@ export default function AppError({
           <AlertTriangle className="w-6 h-6 text-red-600" aria-hidden="true" />
         </div>
         <div className="space-y-1">
-          <h1 className="text-lg font-bold text-slate-900">Something went wrong</h1>
-          <p className="text-sm text-slate-600">
-            FridgeKeeper ran into an unexpected error while rendering this view. Reload to try
-            again.
-          </p>
+          <h1 className="text-lg font-bold text-slate-900">{t(locale, 'error.title')}</h1>
+          <p className="text-sm text-slate-600">{t(locale, 'error.body')}</p>
         </div>
         <div className="flex items-center justify-center gap-2.5">
           <button
@@ -32,14 +37,14 @@ export default function AppError({
             className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl bg-teal-700 text-white hover:bg-teal-800 inline-flex items-center gap-2 transition-colors"
           >
             <RotateCcw className="w-4 h-4" aria-hidden="true" />
-            Try again
+            {t(locale, 'error.tryAgain')}
           </button>
           <button
             type="button"
             onClick={() => window.location.reload()}
             className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors"
           >
-            Reload page
+            {t(locale, 'error.reloadPage')}
           </button>
         </div>
       </div>

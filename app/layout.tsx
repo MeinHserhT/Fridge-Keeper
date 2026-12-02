@@ -1,43 +1,36 @@
 import type { Metadata } from 'next';
-import { Plus_Jakarta_Sans, DM_Sans, JetBrains_Mono } from 'next/font/google';
+import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
 const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
-  variable: '--font-display',
-  display: 'swap',
-});
-
-const dmSans = DM_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+  subsets: ['latin', 'vietnamese'],
+  weight: ['400', '500', '600', '700', '800'],
   variable: '--font-sans',
   display: 'swap',
 });
 
 const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
+  subsets: ['latin', 'vietnamese'],
   weight: ['400', '500', '600'],
   variable: '--font-mono',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'FridgeKeeper — Visual Fridge & Pantry Inventory Tracker',
+  title: 'FridgeKeeper',
   description:
-    'Turn grocery receipt photos into a visual, trackable virtual fridge and wooden pantry cabinet with multilingual OCR, daily usage logging, alerts, and spending insights.',
+    'Scan grocery receipts and track household fridge, freezer, and pantry stock in English or Vietnamese.',
   openGraph: {
-    title: 'FridgeKeeper — Visual Fridge & Pantry Inventory Tracker',
+    title: 'FridgeKeeper',
     description:
-      'Turn grocery receipt photos into a visual, trackable virtual fridge and wooden pantry cabinet with multilingual OCR, daily usage logging, alerts, and spending insights.',
+      'Scan grocery receipts and track household fridge, freezer, and pantry stock in English or Vietnamese.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FridgeKeeper — Visual Fridge & Pantry Inventory Tracker',
+    title: 'FridgeKeeper',
     description:
-      'Turn grocery receipt photos into a visual, trackable virtual fridge and wooden pantry cabinet with multilingual OCR, daily usage logging, alerts, and spending insights.',
+      'Scan grocery receipts and track household fridge, freezer, and pantry stock in English or Vietnamese.',
   },
 };
 
@@ -45,7 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${plusJakarta.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
+      className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
       <body
         suppressHydrationWarning
