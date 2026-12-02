@@ -865,3 +865,31 @@ export function getLanguageLabel(code: string, locale: Locale): string {
   }
   return LANGUAGE_LABELS_EN[key] ?? key.toUpperCase();
 }
+
+export function getShelfZoneLabel(zone: string, locale: Locale): string {
+  if (locale === 'vi') {
+    const viMap: Record<string, string> = {
+      freezer: 'Ngăn đá',
+      fridge_top: 'Kệ trên (Sữa & Đồ mát)',
+      fridge_mid: 'Kệ giữa (Thịt & Hải sản)',
+      fridge_crisper: 'Ngăn rau (Rau củ & Trái cây)',
+      fridge_door: 'Cánh cửa tủ (Trứng & Đồ uống)',
+      cabinet_top: 'Kệ 1 (Gạo, Bánh mì & Mì khô)',
+      cabinet_mid: 'Kệ 2 (Đồ hộp, Dầu ăn & Gia vị)',
+      cabinet_bottom: 'Kệ 3 (Đồ ăn vặt & Gia dụng)',
+    };
+    return viMap[zone] ?? zone;
+  }
+  const enMap: Record<string, string> = {
+    freezer: 'Freezer',
+    fridge_top: 'Top Shelf (Dairy & Chilled)',
+    fridge_mid: 'Middle Shelf (Meat & Seafood)',
+    fridge_crisper: 'Crisper Drawer (Veg & Fruit)',
+    fridge_door: 'Door Rack (Eggs & Drinks)',
+    cabinet_top: 'Shelf 1 (Rice, Bread & Noodles)',
+    cabinet_mid: 'Shelf 2 (Canned, Oil & Spices)',
+    cabinet_bottom: 'Shelf 3 (Snacks & Household)',
+  };
+  return enMap[zone] ?? zone;
+}
+

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { BarChart3, Flame, PieChart, Receipt } from 'lucide-react';
+import { BarChart3, PieChart, Receipt, TrendingUp } from 'lucide-react';
 import type { SpendingInsights } from '@/lib/inventory-logic';
 import { formatMoney, formatQuantityBadge } from '@/lib/inventory-logic';
 import { getCategoryLabel, t, type Locale } from '@/lib/i18n';
@@ -105,8 +105,9 @@ export default function InsightsDashboard({
                 <button
                   key={curr}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onSelectCurrency(curr)}
-                  className={`px-3 py-1.5 text-xs font-mono font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  className={`min-h-[44px] px-3.5 py-2 text-xs font-mono font-semibold rounded-md transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
@@ -123,34 +124,34 @@ export default function InsightsDashboard({
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-medium text-slate-500">{t(locale, 'insights.kpiWeek')}</p>
+          <p className="text-xs font-medium text-slate-600">{t(locale, 'insights.kpiWeek')}</p>
           <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {formatMoney(insights.spentThisWeek, insights.primaryCurrency)}
           </p>
-          <p className="text-xs text-slate-500 mt-1">{t(locale, 'insights.kpiWeekSub')}</p>
+          <p className="text-xs text-slate-600 mt-1">{t(locale, 'insights.kpiWeekSub')}</p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-medium text-slate-500">{t(locale, 'insights.kpi30d')}</p>
+          <p className="text-xs font-medium text-slate-600">{t(locale, 'insights.kpi30d')}</p>
           <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {formatMoney(insights.spentThisMonth, insights.primaryCurrency)}
           </p>
-          <p className="text-xs text-slate-500 mt-1">{t(locale, 'insights.kpi30dSub')}</p>
+          <p className="text-xs text-slate-600 mt-1">{t(locale, 'insights.kpi30dSub')}</p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-medium text-slate-500">{t(locale, 'insights.kpiTotal')}</p>
+          <p className="text-xs font-medium text-slate-600">{t(locale, 'insights.kpiTotal')}</p>
           <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {formatMoney(insights.totalSpentAllTime, insights.primaryCurrency)}
           </p>
-          <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+          <p className="text-xs text-slate-600 mt-1 font-mono tabular-nums">
             {t(locale, 'insights.kpiReceipts', { count: insights.receiptCount })}
           </p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-medium text-slate-500">{t(locale, 'insights.kpiStock')}</p>
+          <p className="text-xs font-medium text-slate-600">{t(locale, 'insights.kpiStock')}</p>
           <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {activeItemCount}
           </p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-600 mt-1">
             {t(locale, 'insights.kpiAttention', { count: lowOrExpiringCount })}
           </p>
         </div>
@@ -165,7 +166,7 @@ export default function InsightsDashboard({
         >
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-teal-700" />
+              <BarChart3 className="w-4 h-4 text-teal-700" aria-hidden="true" />
               <h2 className="text-base font-bold text-slate-900">
                 {t(locale, 'insights.spendingBreakdown')}
               </h2>
@@ -188,7 +189,7 @@ export default function InsightsDashboard({
                   role="tab"
                   aria-selected={periodView === tab.id}
                   onClick={() => setPeriodView(tab.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                     periodView === tab.id
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
@@ -337,18 +338,18 @@ export default function InsightsDashboard({
         aria-label={t(locale, 'insights.topUsedAria')}
         className="bg-white rounded-2xl border border-slate-200 p-5"
       >
-        <div className="flex items-center justify-between gap-3 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
-            <Flame className="w-4 h-4 text-amber-600" />
+            <TrendingUp className="w-4 h-4 text-teal-700" aria-hidden="true" />
             <h2 className="text-base font-bold text-slate-900">
               {t(locale, 'insights.topUsedTitle')}
             </h2>
           </div>
-          <span className="text-xs text-slate-500">{t(locale, 'insights.topUsedSub')}</span>
+          <span className="text-xs text-slate-600">{t(locale, 'insights.topUsedSub')}</span>
         </div>
 
         {insights.topUsedItems.length === 0 ? (
-          <p className="text-sm text-slate-500 py-6 text-center">
+          <p className="text-sm text-slate-600 py-6 text-center">
             {t(locale, 'insights.topUsedEmpty')}
           </p>
         ) : (
@@ -364,7 +365,7 @@ export default function InsightsDashboard({
                     {u.rateLabel}
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 font-mono tabular-nums">
+                <p className="text-xs text-slate-600 font-mono tabular-nums">
                   {u.usageCount === 1
                     ? t(locale, 'insights.usedTotalOne', {
                         amount: formatQuantityBadge(u.totalUsed, u.unit, badgeOpts),

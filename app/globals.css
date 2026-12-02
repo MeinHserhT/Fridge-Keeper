@@ -16,6 +16,24 @@
   h1, h2, h3, h4 {
     font-family: var(--font-display);
   }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  summary,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+}
+
+dialog.fk-modal::backdrop {
+  background-color: rgba(15, 23, 42, 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {
