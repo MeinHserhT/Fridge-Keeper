@@ -1,0 +1,65 @@
+# FridgeKeeper
+
+Ứng dụng web quản lý tủ lạnh, ngăn đá và tủ đồ khô cho gia đình. Chụp hoặc tải ảnh hóa đơn siêu thị (ưu tiên hóa đơn Malaysia), ứng dụng quét bằng Gemini ở phía máy chủ và cập nhật sản phẩm vào đúng ngăn lưu trữ.
+
+## Các lệnh phát triển
+
+Yêu cầu Bun `1.2+` (hoặc Node.js `22+`).
+
+```bash
+bun install
+bun run dev        # Chạy máy chủ phát triển
+bun run lint       # Kiểm tra ESLint
+bun run typecheck  # Kiểm tra kiểu TypeScript
+bun test           # Chạy unit test
+bun run build      # Build bản production
+```
+
+## Hướng dẫn tự cài đặt và triển khai (Vercel)
+
+Các bước dưới đây dành cho chủ sở hữu dự án khi triển khai trên Vercel:
+
+### Bước 1. Tạo khóa Gemini
+
+1. Truy cập `aistudio.google.com`, mở mục **Get API key**, tạo khóa mới và lưu giữ riêng.
+2. Không chia sẻ khóa này công khai và không commit vào repo.
+
+### Bước 2. Tạo dự án trên Vercel
+
+1. Đăng nhập `vercel.com` bằng tài khoản GitHub, chọn gói **Hobby** (miễn phí, dùng cho mục đích cá nhân, phi thương mại).
+2. Chọn **Add New -> Project**, chọn repo `MeinHserhT/Fridge-Keeper` và bấm **Deploy**.
+3. Ghi lại địa chỉ trang dạng `https://<ten-ban-chon>.vercel.app` (gọi tắt là `DIA_CHI`).
+4. Trong **Settings -> Environment Variables**, bật **Automatically expose System Environment Variables**.
+5. Trong **Team Settings**, tắt tùy chọn cho phép Vercel dùng nội dung gói miễn phí để huấn luyện AI.
+6. (Tùy chọn) Trong **Settings -> Functions**, chọn vùng gần Malaysia (Singapore) nếu gói miễn phí cho phép.
+
+### Bước 3. Thêm kho Upstash Redis (dành cho tủ chung)
+
+1. Trong dự án Vercel, mở tab **Storage -> Create Database -> Upstash for Redis**, chọn gói miễn phí và vùng gần Malaysia.
+2. Gắn cơ sở dữ liệu với dự án ở môi trường **Production** (Vercel sẽ tự tạo biến kết nối như `KV_REST_API_URL` và `KV_REST_API_TOKEN`).
+3. Vào **Deployments** và bấm **Redeploy**.
+
+### Bước 4. Tạo Google OAuth Client (dành cho đăng nhập gia đình)
+
+1. Mở `console.cloud.google.com` bằng tài khoản Google của bạn và tạo một dự án mới.
+2. Vào **Google Auth Platform -> Branding**, nhập tên ứng dụng (ví dụ `FridgeKeeper`) và email hỗ trợ.
+3. Ở mục **Audience**, chọn **External** (không chọn loại chỉ cho một tài khoản cá nhân vì không đổi lại được).
+4. Ở mục **Data access**, chỉ giữ tên, email và hồ sơ cơ bản.
+5. Ở mục **Clients**, tạo client loại **Web application**. Tại **Authorized redirect URIs**, điền chính xác:
+   `DIA_CHI/api/auth/callback/google` (bắt đầu bằng `https://`, không có dấu `/` ở cuối).
+6. Sao chép **Client ID** và **Client secret**.
+7. Sau khi thử đăng nhập thành công, bấm **Publish app** để chuyển sang trạng thái **In production**.
+
+### Bước 5. Điền biến môi trường trên Vercel (Production)
+
+Vào **Settings -> Environment Variables** (môi trường **Production**), thêm các biến tương ứng với tệp `.env.example`, sau đó vào **Deployments -> Redeploy**.
+
+> **Lưu ý về trình duyệt trong ứng dụng chat:** Google có thể chặn đăng nhập nếu mở đường dẫn trực tiếp trong trình duyệt nhúng của Zalo hoặc Messenger. Hãy chia sẻ đường dẫn kèm lời nhắc mở bằng Safari hoặc Chrome.
+
+### Thêm hoặc bớt người dùng sau này
+
+Chỉnh sửa biến `ALLOWED_EMAILS` trên Vercel (các địa chỉ Gmail ngăn cách bằng dấu phẩy), lưu lại rồi bấm **Redeploy**.
+
+## Sao lưu dữ liệu
+
+Gói miễn phí của dịch vụ lưu trữ có thể thay đổi chính sách hoặc tạm dừng khi không dùng. Hãy định kỳ mở **Cài đặt** trong ứng dụng và bấm **Export JSON** để giữ một bản sao lưu cục bộ.
