@@ -1,4 +1,4 @@
-import type { FoodCategory, StorageLocation } from './types';
+import type { FoodCategory, GroceryUnit, StorageLocation } from './types';
 
 export type Locale = 'en' | 'vi';
 
@@ -58,6 +58,10 @@ const en = {
   'kitchen.title': 'Your Visual Fridge & Pantry',
   'kitchen.summary':
     '{active} stocked · {low} low stock · {expiring} expiring soon · {empty} empty',
+  'kitchen.addItemBtn': 'Add Item',
+  'kitchen.emptyTitle': 'Your kitchen is empty',
+  'kitchen.emptyBody':
+    'Scan a supermarket receipt or add individual groceries bought at the market.',
   'kitchen.useTodayOn': 'Use Today: On',
   'kitchen.useTodayMode': 'Use Today Mode',
   'kitchen.settingsBtn': 'Settings & Data',
@@ -81,6 +85,7 @@ const en = {
   'kitchen.noFilterMatch': 'No items match your current search or filter.',
   'kitchen.resetFilters': 'Reset filters',
   'kitchen.loggedUsage': 'Logged {amount} of {name}',
+  'kitchen.restockedToast': 'Restocked {name} to full',
   'kitchen.corruptBackupWarning':
     'Saved browser data could not be read and was backed up locally. Started with an empty kitchen.',
   'kitchen.saveFailedWarning':
@@ -90,6 +95,7 @@ const en = {
   'vk.fridgeAria': 'Virtual Fridge and Freezer',
   'vk.fridgeTitle': 'Fridge & Freezer',
   'vk.fridgeSub': '{count} items · Drag items onto any shelf to move',
+  'vk.fridgeSubTouch': '{count} items · Tap any item to view or move shelves',
   'vk.tapToLog': 'Tap any item to log use',
   'vk.freezer': 'Freezer',
   'vk.freezerHint': 'Drop frozen food or ice cream here',
@@ -111,7 +117,7 @@ const en = {
   'vk.cabTop': 'Shelf 1 · Rice, Bread & Noodles',
   'vk.cabTopHint': 'Drop rice, pasta, bread, instant noodles',
   'vk.cabMid': 'Shelf 2 · Canned Goods, Oil & Spices',
-  'vk.cabMidHint': 'Drop canned goods, cooking oil, spices',
+  'vk.cabMidHint': 'Drop canned goods, sauces, cooking oil, spices',
   'vk.cabBottom': 'Shelf 3 · Snacks, Cereal & Household',
   'vk.cabBottomHint': 'Drop cereal, snacks, cleaning supplies',
   'vk.tileAriaUse': '{name}, {qty} remaining, tap to log daily use',
@@ -147,10 +153,35 @@ const en = {
   'detail.locFridge': 'Fridge',
   'detail.locFreezer': 'Freezer (Top)',
   'detail.locCabinet': 'Wooden Cabinet',
+  'detail.editItem': 'Edit details',
+  'detail.saveChanges': 'Save changes',
+  'detail.editNameEn': 'English Name',
+  'detail.editNameVi': 'Vietnamese Name (optional)',
+  'detail.editOriginalName': 'Receipt / Original Name',
+  'detail.editQuantity': 'Remaining Qty',
+  'detail.editInitialQuantity': 'Full / Initial Qty',
+  'detail.editUnit': 'Unit',
+  'detail.editCategory': 'Category',
+  'detail.editPurchaseDate': 'Purchase Date',
+  'detail.editShelfLifeDays': 'Est. Shelf Life (days)',
+  'detail.editLineTotal': 'Total Price ({currency})',
+  'detail.freezerShelfLifeNote': 'Freezer items automatically use frozen shelf life (90d).',
   'detail.removeConfirmPrompt': 'Remove this item?',
   'detail.confirmRemove': 'Confirm remove',
   'detail.removeItem': 'Remove item',
   'detail.done': 'Done',
+
+  // QuickAddItemModal
+  'quickAdd.title': 'Add Grocery Item',
+  'quickAdd.subtitle':
+    'Add an item directly to your fridge, freezer, or cabinet without creating a receipt',
+  'quickAdd.closeAria': 'Close add item dialog',
+  'quickAdd.nameLabel': 'Item Name',
+  'quickAdd.namePlaceholder': 'e.g. Avocado, Chicken Breast, Soy Sauce',
+  'quickAdd.priceOptional': 'Price (optional, {currency})',
+  'quickAdd.submitBtn': 'Add to Kitchen',
+  'quickAdd.errNameRequired': 'Please enter an item name.',
+  'quickAdd.addedToast': 'Added {name} to {location}',
 
   // ReceiptScannerModal
   'scan.titleUpload': 'Upload Grocery Receipt',
@@ -231,6 +262,20 @@ const en = {
   'scan.errNetwork': 'Network error while scanning receipt. Check your connection and try again.',
   'scan.errDailyLimit':
     'You have reached today\'s receipt scan limit ({limit} scans/day). Please try again tomorrow.',
+  'scan.errApiKeyMissing':
+    'Receipt scanning is not configured on this server yet. You can still enter items manually.',
+  'scan.errRateLimited':
+    'Receipt scanning is temporarily busy. Please wait a moment and try again.',
+  'scan.errEmptyResponse':
+    'Could not read any text from this receipt photo. Please try a clearer photo.',
+  'scan.errInvalidResponse':
+    'Could not interpret the scan result. Please try again with a clearer photo.',
+  'scan.errEmptyScan':
+    'No grocery items were found in this receipt photo. Please try a clearer photo or enter items manually.',
+  'scan.errUnsupportedFormat':
+    'Unsupported image format. Please upload JPG, PNG, WebP, or HEIC.',
+  'scan.errScanFailed':
+    'Could not read this receipt image. Please try again or enter items manually.',
   'scan.errNoItems': 'Add at least one grocery item before confirming.',
   'scan.storageFridge': 'Fridge',
   'scan.storageFreezer': 'Freezer',
@@ -251,6 +296,9 @@ const en = {
   'settings.signOut': 'Sign out',
   'settings.signingOut': 'Signing out...',
   'settings.signOutError': 'Could not sign out. Please try again.',
+  'settings.signOutUnsyncedWarn':
+    'You have unsynced changes saved only on this device. Signing out clears browser storage and those changes will be lost. Export JSON or retry sync first.',
+  'settings.confirmSignOutLoseData': 'Sign out anyway',
   'settings.displayPrefs': 'Display Preferences',
   'settings.languageTitle': 'Language',
   'settings.languageSub': 'Saved on this device only',
@@ -276,18 +324,22 @@ const en = {
   'settings.shelfOverridesSub':
     "Leave empty to use each item's own estimate. Enter a number to override all items in that category; clear the box to remove the override.",
   'settings.defaultDaysPlaceholder': 'Default {days}d',
+  'settings.showAllCategories': 'Show all {count} categories',
+  'settings.showFewerCategories': 'Show fewer categories',
   'settings.resetTitle': 'Kitchen Data Reset',
   'settings.resetConfirm':
-    'Clear all items, receipts, and usage history from both this device and your synced cloud storage? Export JSON first if you want a backup.',
+    'Clear all items, receipts, usage history, and manual shopping list from both this device and your synced cloud storage? Export JSON first if you want a backup.',
   'settings.confirmClear': 'Confirm clear kitchen',
   'settings.clearKitchen': 'Clear Kitchen',
   'settings.clearedMsg':
-    'Cleared all inventory items, receipts, and usage logs from this device and cloud storage.',
+    'Cleared all inventory items, receipts, shopping list, and usage logs from this device and cloud storage.',
   'settings.errInvalidJson': 'Invalid JSON file. Please export a fresh backup first.',
   'settings.errInvalidJsonShape': 'JSON file does not match FridgeKeeper backup format.',
   'settings.errCsvEmpty': 'CSV file must include a header row and at least one item.',
   'settings.errCsvMissingName': 'CSV file needs a Name or English Name column.',
   'settings.errCsvNoItems': 'No valid grocery rows found in this CSV.',
+  'settings.errImportRead': 'Could not read that file. Please try again.',
+  'settings.errImportTooLarge': 'Import file is too large (max 5 MB).',
 
   // ShoppingListView
   'shop.title': 'Shopping List',
@@ -310,6 +362,7 @@ const en = {
   'shop.extraAria': 'Extra shopping items',
   'shop.extraTitle': 'Extra Items to Buy',
   'shop.extraSub': 'Add one-off groceries not currently in your kitchen',
+  'shop.clearChecked': 'Clear checked ({count})',
   'shop.itemNameLabel': 'Item name',
   'shop.itemNamePlaceholder': 'e.g. Avocados, Paper Towels',
   'shop.qtyLabel': 'Quantity',
@@ -367,11 +420,13 @@ const en = {
     'No usage logged yet. Tap any item in "Use Today" mode or use the +/- buttons to start logging.',
   'history.usedLine': 'Used {amount} · {date}',
   'history.undoAria': 'Undo usage of {name}',
+  'history.itemRemovedNote': 'Item removed from shelves',
   'history.receiptsAria': 'Past grocery receipts',
   'history.receiptsTitle': 'Uploaded Receipts',
   'history.billsCount': '{count} bills',
   'history.receiptsEmpty':
     'No receipts uploaded yet. Click "Scan Receipt" to add your first grocery bill.',
+  'history.itemsSumLabel': 'Items subtotal: {sum}',
   'history.deleteReceipt': 'Delete receipt',
   'history.deleteReceiptConfirm':
     'Delete this receipt from history? Items on shelves stay unchanged.',
@@ -411,6 +466,8 @@ const en = {
   'sync.offline': 'Offline, saved on this device',
   'sync.pending': 'Changes waiting to sync',
   'sync.error': 'Sync failed, changes saved locally',
+  'sync.payloadTooLarge':
+    'Data exceeds cloud limit (900 KB). Export JSON backup and clear old receipts to resume sync.',
   'sync.retry': 'Retry sync',
   'sync.syncNow': 'Sync now',
   'sync.legacyTitle': 'Unsynced local kitchen data found',
@@ -466,6 +523,10 @@ const vi: Record<TranslationKey, string> = {
   'kitchen.title': 'Tủ Lạnh & Ngăn Tủ Khô',
   'kitchen.summary':
     '{active} còn hàng · {low} sắp hết · {expiring} sắp hết hạn · {empty} đã hết',
+  'kitchen.addItemBtn': 'Thêm món',
+  'kitchen.emptyTitle': 'Tủ bếp của bạn đang trống',
+  'kitchen.emptyBody':
+    'Quét hóa đơn siêu thị hoặc thêm nhanh từng món bạn vừa mua ngoài chợ.',
   'kitchen.useTodayOn': 'Dùng hôm nay: Bật',
   'kitchen.useTodayMode': 'Dùng hôm nay',
   'kitchen.settingsBtn': 'Cài đặt & Dữ liệu',
@@ -489,6 +550,7 @@ const vi: Record<TranslationKey, string> = {
   'kitchen.noFilterMatch': 'Không có món nào khớp với từ khóa hoặc bộ lọc đang chọn.',
   'kitchen.resetFilters': 'Xóa bộ lọc',
   'kitchen.loggedUsage': 'Đã ghi dùng {amount} {name}',
+  'kitchen.restockedToast': 'Đã nạp đầy lại {name}',
   'kitchen.corruptBackupWarning':
     'Dữ liệu lưu trên trình duyệt bị lỗi và đã được sao lưu cục bộ. Tủ bếp bắt đầu lại từ trống.',
   'kitchen.saveFailedWarning':
@@ -498,6 +560,7 @@ const vi: Record<TranslationKey, string> = {
   'vk.fridgeAria': 'Tủ lạnh và ngăn đá',
   'vk.fridgeTitle': 'Tủ lạnh & Ngăn đá',
   'vk.fridgeSub': '{count} món · Kéo thả món sang kệ khác để di chuyển',
+  'vk.fridgeSubTouch': '{count} món · Chạm vào món để xem hoặc chuyển kệ',
   'vk.tapToLog': 'Chạm vào món để trừ số lượng',
   'vk.freezer': 'Ngăn đá',
   'vk.freezerHint': 'Kéo đồ đông lạnh hoặc kem vào đây',
@@ -555,10 +618,35 @@ const vi: Record<TranslationKey, string> = {
   'detail.locFridge': 'Ngăn mát tủ lạnh',
   'detail.locFreezer': 'Ngăn đá (trên)',
   'detail.locCabinet': 'Ngăn tủ đồ khô',
+  'detail.editItem': 'Chỉnh sửa',
+  'detail.saveChanges': 'Lưu thay đổi',
+  'detail.editNameEn': 'Tên tiếng Anh',
+  'detail.editNameVi': 'Tên tiếng Việt (tùy chọn)',
+  'detail.editOriginalName': 'Tên gốc / trên hóa đơn',
+  'detail.editQuantity': 'SL còn lại',
+  'detail.editInitialQuantity': 'SL đầy ban đầu',
+  'detail.editUnit': 'Đơn vị',
+  'detail.editCategory': 'Nhóm hàng',
+  'detail.editPurchaseDate': 'Ngày mua',
+  'detail.editShelfLifeDays': 'Hạn dùng ước tính (ngày)',
+  'detail.editLineTotal': 'Thành tiền ({currency})',
+  'detail.freezerShelfLifeNote': 'Đồ trong ngăn đá tự động dùng hạn bảo quản đông lạnh (90 ngày).',
   'detail.removeConfirmPrompt': 'Xóa món này khỏi tủ?',
   'detail.confirmRemove': 'Xác nhận xóa',
   'detail.removeItem': 'Xóa món',
   'detail.done': 'Xong',
+
+  // QuickAddItemModal
+  'quickAdd.title': 'Thêm món nhanh',
+  'quickAdd.subtitle':
+    'Thêm trực tiếp 1 món vào tủ lạnh, ngăn đá hoặc tủ khô mà không tạo hóa đơn trong lịch sử',
+  'quickAdd.closeAria': 'Đóng hộp thêm món',
+  'quickAdd.nameLabel': 'Tên món',
+  'quickAdd.namePlaceholder': 'VD: Bơ sáp, Ức gà, Nước tương',
+  'quickAdd.priceOptional': 'Giá mua (tùy chọn, {currency})',
+  'quickAdd.submitBtn': 'Thêm vào tủ',
+  'quickAdd.errNameRequired': 'Vui lòng nhập tên món.',
+  'quickAdd.addedToast': 'Đã thêm {name} vào {location}',
 
   // ReceiptScannerModal
   'scan.titleUpload': 'Tải lên hóa đơn đi chợ',
@@ -639,6 +727,20 @@ const vi: Record<TranslationKey, string> = {
   'scan.errNetwork': 'Lỗi mạng khi quét hóa đơn. Vui lòng kiểm tra kết nối rồi thử lại.',
   'scan.errDailyLimit':
     'Bạn đã dùng hết lượt quét hóa đơn hôm nay ({limit} lượt/ngày). Vui lòng thử lại vào ngày mai.',
+  'scan.errApiKeyMissing':
+    'Máy chủ chưa cấu hình khóa quét hóa đơn. Bạn vẫn có thể nhập tay danh sách món.',
+  'scan.errRateLimited':
+    'Hệ thống quét hóa đơn đang tạm bận. Vui lòng đợi một lát rồi thử lại.',
+  'scan.errEmptyResponse':
+    'Không đọc được chữ từ ảnh hóa đơn này. Vui lòng chụp rõ hơn.',
+  'scan.errInvalidResponse':
+    'Không thể phân tích kết quả quét. Vui lòng thử lại với ảnh rõ hơn.',
+  'scan.errEmptyScan':
+    'Không tìm thấy món hàng nào trên hóa đơn này. Vui lòng chụp rõ hơn hoặc nhập tay.',
+  'scan.errUnsupportedFormat':
+    'Định dạng ảnh không được hỗ trợ. Vui lòng chọn JPG, PNG, WebP hoặc HEIC.',
+  'scan.errScanFailed':
+    'Không thể đọc ảnh hóa đơn này. Vui lòng thử lại hoặc nhập tay.',
   'scan.errNoItems': 'Hãy thêm ít nhất một món trước khi xác nhận.',
   'scan.storageFridge': 'Tủ lạnh',
   'scan.storageFreezer': 'Ngăn đá',
@@ -659,6 +761,9 @@ const vi: Record<TranslationKey, string> = {
   'settings.signOut': 'Đăng xuất',
   'settings.signingOut': 'Đang đăng xuất...',
   'settings.signOutError': 'Không thể đăng xuất. Vui lòng thử lại.',
+  'settings.signOutUnsyncedWarn':
+    'Bạn đang có thay đổi chưa đồng bộ lên đám mây. Nếu đăng xuất ngay, bộ nhớ cục bộ trên trình duyệt sẽ bị xóa và các thay đổi này sẽ mất. Hãy xuất sao lưu JSON hoặc thử đồng bộ lại trước.',
+  'settings.confirmSignOutLoseData': 'Vẫn đăng xuất',
   'settings.displayPrefs': 'Tùy chọn hiển thị',
   'settings.languageTitle': 'Ngôn ngữ giao diện',
   'settings.languageSub': 'Chỉ lưu riêng trên thiết bị này',
@@ -684,18 +789,22 @@ const vi: Record<TranslationKey, string> = {
   'settings.shelfOverridesSub':
     'Để trống để dùng hạn dùng riêng của từng món. Nhập số ngày để áp dụng cho cả nhóm; xóa trắng ô để bỏ ghi đè.',
   'settings.defaultDaysPlaceholder': 'Mặc định {days} ngày',
+  'settings.showAllCategories': 'Hiện tất cả {count} nhóm hàng',
+  'settings.showFewerCategories': 'Thu gọn nhóm hàng',
   'settings.resetTitle': 'Đặt lại dữ liệu tủ bếp',
   'settings.resetConfirm':
-    'Xóa toàn bộ món ăn, hóa đơn và lịch sử dùng khỏi cả thiết bị này và bộ nhớ đám mây đã đồng bộ? Hãy xuất JSON trước nếu muốn sao lưu.',
+    'Xóa toàn bộ món ăn, hóa đơn, danh sách mua thêm và lịch sử dùng khỏi cả thiết bị này và bộ nhớ đám mây đã đồng bộ? Hãy xuất JSON trước nếu muốn sao lưu.',
   'settings.confirmClear': 'Xác nhận xóa hết',
   'settings.clearKitchen': 'Xóa sạch tủ bếp',
   'settings.clearedMsg':
-    'Đã xóa toàn bộ món ăn, hóa đơn và lịch sử dùng khỏi thiết bị này và đám mây.',
+    'Đã xóa toàn bộ món ăn, hóa đơn, danh sách mua thêm và lịch sử dùng khỏi thiết bị này và đám mây.',
   'settings.errInvalidJson': 'Tệp JSON không hợp lệ. Vui lòng xuất bản sao lưu mới.',
   'settings.errInvalidJsonShape': 'Tệp JSON không đúng định dạng sao lưu của FridgeKeeper.',
   'settings.errCsvEmpty': 'Tệp CSV cần có dòng tiêu đề và ít nhất một món.',
   'settings.errCsvMissingName': 'Tệp CSV cần cột Name hoặc English Name.',
   'settings.errCsvNoItems': 'Không tìm thấy dòng món hợp lệ nào trong tệp CSV này.',
+  'settings.errImportRead': 'Không thể đọc tệp này. Vui lòng thử lại.',
+  'settings.errImportTooLarge': 'Tệp nhập quá lớn (tối đa 5 MB).',
 
   // ShoppingListView
   'shop.title': 'Danh sách cần mua',
@@ -718,6 +827,7 @@ const vi: Record<TranslationKey, string> = {
   'shop.extraAria': 'Món cần mua thêm',
   'shop.extraTitle': 'Món mua thêm ngoài danh sách',
   'shop.extraSub': 'Thêm nhanh đồ cần mua chưa có trong tủ',
+  'shop.clearChecked': 'Xóa đã mua ({count})',
   'shop.itemNameLabel': 'Tên món cần mua',
   'shop.itemNamePlaceholder': 'VD: Bơ sáp, Khăn giấy bếp',
   'shop.qtyLabel': 'Số lượng',
@@ -774,11 +884,13 @@ const vi: Record<TranslationKey, string> = {
     'Chưa có lượt dùng nào. Chạm món trong chế độ "Dùng hôm nay" hoặc dùng nút +/- để bắt đầu ghi.',
   'history.usedLine': 'Đã dùng {amount} · {date}',
   'history.undoAria': 'Hoàn tác lượt dùng {name}',
+  'history.itemRemovedNote': 'Món không còn trên kệ',
   'history.receiptsAria': 'Hóa đơn đã tải lên',
   'history.receiptsTitle': 'Hóa đơn đã lưu',
   'history.billsCount': '{count} hóa đơn',
   'history.receiptsEmpty':
     'Chưa có hóa đơn nào. Bấm "Quét hóa đơn" để thêm hóa đơn đi chợ đầu tiên.',
+  'history.itemsSumLabel': 'Tổng các món: {sum}',
   'history.deleteReceipt': 'Xóa hóa đơn',
   'history.deleteReceiptConfirm':
     'Xóa hóa đơn này khỏi lịch sử? Các món đang có trên kệ vẫn giữ nguyên.',
@@ -818,6 +930,8 @@ const vi: Record<TranslationKey, string> = {
   'sync.offline': 'Ngoại tuyến, đã lưu trên máy',
   'sync.pending': 'Có thay đổi chờ đồng bộ',
   'sync.error': 'Đồng bộ lỗi, đã lưu trên máy',
+  'sync.payloadTooLarge':
+    'Dữ liệu vượt giới hạn đám mây (900 KB). Hãy xuất sao lưu JSON và xóa bớt hóa đơn cũ để tiếp tục đồng bộ.',
   'sync.retry': 'Thử đồng bộ lại',
   'sync.syncNow': 'Đồng bộ ngay',
   'sync.legacyTitle': 'Phát hiện dữ liệu bếp cũ trên trình duyệt',
@@ -908,6 +1022,14 @@ export function getLocationLabel(location: StorageLocation, locale: Locale): str
   if (location === 'FRIDGE') return 'Fridge';
   if (location === 'FREEZER') return 'Freezer';
   return 'Cabinet';
+}
+
+export function getUnitLabel(unit: GroceryUnit, locale: Locale): string {
+  if (locale === 'vi') {
+    if (unit === 'pack') return 'gói';
+    if (unit === 'pcs') return 'cái';
+  }
+  return unit;
 }
 
 const LANGUAGE_LABELS_VI: Record<string, string> = {

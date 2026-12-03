@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertTriangle, Clock, Hand, Snowflake } from 'lucide-react';
 import type { FoodCategory, InventoryItem, ShelfZone, StorageLocation } from '@/lib/types';
@@ -51,28 +51,61 @@ export default function VisualKitchen({
     packLabel: t(locale, 'common.packShort'),
   };
 
-  const byZone = (zone: ShelfZone) => items.filter((i) => i.shelfZone === zone);
+  const newlyAddedSet = useMemo(() => new Set(newlyAddedIds), [newlyAddedIds]);
+
+  const { itemsByZone, fridgeCount, cabinetCount } = useMemo(() => {
+    const grouped: Record<ShelfZone, InventoryItem[]> = {
+      freezer: [],
+      fridge_top: [],
+      fridge_mid: [],
+      fridge_crisper: [],
+      fridge_door: [],
+      cabinet_top: [],
+      cabinet_mid: [],
+      cabinet_bottom: [],
+    };
+    let fridge = 0;
+    let cabinet = 0;
+    for (const item of items) {
+      if (item.location === 'FRIDGE' || item.location === 'FREEZER') {
+        fridge += 1;
+      } else {
+        cabinet += 1;
+      }
+      if (grouped[item.shelfZone]) {
+        grouped[item.shelfZone].push(item);
+      } else {
+        grouped.cabinet_bottom.push(item);
+      }
+    }
+    return { itemsByZone: grouped, fridgeCount: fridge, cabinetCount: cabinet };
+  }, [items]);
 
   // Split door items cleanly across 3 door racks without overlapping
-  const doorItems = byZone('fridge_door');
+  const doorItems = itemsByZone.fridge_door;
   const doorRack1 = doorItems.filter((_, idx) => idx % 3 === 0);
   const doorRack2 = doorItems.filter((_, idx) => idx % 3 === 1);
   const doorRack3 = doorItems.filter((_, idx) => idx % 3 === 2);
 
-  const handleDragStart = (e: React.DragEvent, itemId: string) => {
+  const handleDragStart = (e: React.DragEvent<HTMLDivElement>, itemId: string) => {
     setDraggedId(itemId);
     e.dataTransfer.setData('text/plain', itemId);
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const handleDragOverZone = (e: React.DragEvent, zoneKey: string) => {
+  const handleDragOverZone = (e: React.DragEvent<HTMLDivElement>, zoneKey: string) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     if (dragOverZone !== zoneKey) setDragOverZone(zoneKey);
   };
 
+  const handleDragLeaveZone = (e: React.DragEvent<HTMLDivElement>, zoneKey: string) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDragOverZone((prev) => (prev === zoneKey ? null : prev));
+  };
+
   const handleDropZone = (
-    e: React.DragEvent,
+    e: React.DragEvent<HTMLDivElement>,
     location: StorageLocation,
     shelfZone: ShelfZone
   ) => {
@@ -87,12 +120,14 @@ export default function VisualKitchen({
 
   const renderShelfTile = (item: InventoryItem, compact = false) => {
     const alert = getItemAlertStatus(item, todayIso, shelfLifeOverrides);
-    const isNew = newlyAddedIds.includes(item.id);
+    const isNew = newlyAddedSet.has(item.id);
     const feedback = recentFeedback[item.id];
     const displayName = getDisplayItemName(item, locale);
     const badgeText = formatQuantityBadge(item.quantity, item.unit, badgeOpts);
     const isTranslated =
       item.originalName.trim().toLowerCase() !== displayName.trim().toLowerCase();
+    const openTooltipBelow = item.shelfZone === 'freezer';
+    const alignTooltipRight = item.location === 'CABINET' || item.shelfZone === 'fridge_door';
 
     return (
       <motion.div
@@ -102,81 +137,84 @@ export default function VisualKitchen({
         initial={isNew ? { opacity: 0, y: -26, scale: 0.78 } : false}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-        draggable
-        onDragStart={(e) => handleDragStart(e as unknown as React.DragEvent, item.id)}
-        onDragEnd={() => {
-          setDraggedId(null);
-          setDragOverZone(null);
-        }}
         className="relative group"
       >
-        <button
-          type="button"
-          onClick={() => (useTodayMode ? onQuickUseTap(item) : onSelectItem(item))}
-          aria-label={t(locale, useTodayMode ? 'vk.tileAriaUse' : 'vk.tileAriaDetail', {
-            name: displayName,
-            qty: badgeText,
-          })}
-          className={`relative flex flex-col items-center justify-end rounded-xl transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 select-none ${
-            compact
-              ? 'w-[84px] min-h-[84px] px-1 pt-4 pb-1.5'
-              : 'w-[96px] min-h-[96px] px-1.5 pt-4 pb-1.5'
-          } ${
-            alert.isDepleted
-              ? 'opacity-55 grayscale hover:opacity-80 bg-white/60'
-              : useTodayMode
-                ? 'hover:-translate-y-1 active:scale-95 hover:bg-teal-50/90 ring-1 ring-teal-500/30 bg-white/80'
-                : 'hover:-translate-y-1 hover:bg-white/90 bg-white/60'
-          } ${isNew ? 'ring-2 ring-teal-500 shadow-md bg-teal-50/80' : ''}`}
+        <div
+          draggable
+          onDragStart={(e) => handleDragStart(e, item.id)}
+          onDragEnd={() => {
+            setDraggedId(null);
+            setDragOverZone(null);
+          }}
         >
-          {/* Quantity Badge */}
-          <span
-            className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums leading-none border ${
+          <button
+            type="button"
+            onClick={() => (useTodayMode ? onQuickUseTap(item) : onSelectItem(item))}
+            aria-label={t(locale, useTodayMode ? 'vk.tileAriaUse' : 'vk.tileAriaDetail', {
+              name: displayName,
+              qty: badgeText,
+            })}
+            className={`relative flex flex-col items-center justify-end rounded-xl transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 select-none ${
+              compact
+                ? 'w-[84px] min-h-[84px] px-1 pt-4 pb-1.5'
+                : 'w-[96px] min-h-[96px] px-1.5 pt-4 pb-1.5'
+            } ${
               alert.isDepleted
-                ? 'bg-slate-200 text-slate-700 border-slate-300'
-                : alert.isLowStock
-                  ? 'bg-amber-100 text-amber-900 border-amber-300'
-                  : 'bg-slate-900 text-white border-slate-900'
-            }`}
+                ? 'opacity-55 grayscale hover:opacity-80 bg-white/60'
+                : useTodayMode
+                  ? 'hover:-translate-y-1 active:scale-95 hover:bg-teal-50/90 ring-1 ring-teal-500/30 bg-white/80'
+                  : 'hover:-translate-y-1 hover:bg-white/90 bg-white/60'
+            } ${isNew ? 'ring-2 ring-teal-500 shadow-md bg-teal-50/80' : ''}`}
           >
-            {badgeText}
-          </span>
-
-          {/* Expiry Warning Indicator (WCAG AA: white on red-600 4.83:1, slate-900 on amber-400 10.69:1) */}
-          {!alert.isDepleted && alert.expiryStatus !== 'fresh' && (
+            {/* Quantity Badge */}
             <span
-              title={
-                alert.expiryStatus === 'expired'
-                  ? t(locale, 'vk.pastShelfLifeTitle')
-                  : t(locale, 'vk.estDaysLeftTitle', { days: alert.daysUntilExpiry })
-              }
-              className={`absolute top-1 left-1 w-4 h-4 rounded-full flex items-center justify-center ${
-                alert.expiryStatus === 'expired'
-                  ? 'bg-red-600 text-white'
-                  : 'bg-amber-400 text-slate-900'
+              className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums leading-none border ${
+                alert.isDepleted
+                  ? 'bg-slate-200 text-slate-700 border-slate-300'
+                  : alert.isLowStock
+                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                    : 'bg-slate-900 text-white border-slate-900'
               }`}
             >
-              {alert.expiryStatus === 'expired' ? (
-                <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" />
-              ) : (
-                <Clock className="w-2.5 h-2.5" aria-hidden="true" />
-              )}
+              {badgeText}
             </span>
-          )}
 
-          {/* Cartoon Illustration or Emoji */}
-          <FoodIllustration
-            iconKey={item.iconKey}
-            emoji={item.emoji}
-            mode={iconStyle}
-            size={compact ? 36 : 42}
-          />
+            {/* Expiry Warning Indicator (WCAG AA: white on red-600 4.83:1, slate-900 on amber-400 10.69:1) */}
+            {!alert.isDepleted && alert.expiryStatus !== 'fresh' && (
+              <span
+                title={
+                  alert.expiryStatus === 'expired'
+                    ? t(locale, 'vk.pastShelfLifeTitle')
+                    : t(locale, 'vk.estDaysLeftTitle', { days: alert.daysUntilExpiry })
+                }
+                className={`absolute top-1 left-1 w-4 h-4 rounded-full flex items-center justify-center ${
+                  alert.expiryStatus === 'expired'
+                    ? 'bg-red-600 text-white'
+                    : 'bg-amber-400 text-slate-900'
+                }`}
+              >
+                {alert.expiryStatus === 'expired' ? (
+                  <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" />
+                ) : (
+                  <Clock className="w-2.5 h-2.5" aria-hidden="true" />
+                )}
+              </span>
+            )}
 
-          {/* Compact 2-line item name */}
-          <span className="mt-1 w-full text-[10.5px] font-semibold text-slate-900 leading-tight line-clamp-2 text-center">
-            {displayName}
-          </span>
-        </button>
+            {/* Cartoon Illustration or Emoji */}
+            <FoodIllustration
+              iconKey={item.iconKey}
+              emoji={item.emoji}
+              mode={iconStyle}
+              size={compact ? 36 : 42}
+            />
+
+            {/* Compact 2-line item name */}
+            <span className="mt-1 w-full text-[10.5px] font-semibold text-slate-900 leading-tight line-clamp-2 text-center">
+              {displayName}
+            </span>
+          </button>
+        </div>
 
         {/* Floating "+1" / "-200g" Feedback Pop */}
         <FeedbackPop feedback={feedback} />
@@ -184,9 +222,9 @@ export default function VisualKitchen({
         {/* Desktop Hover/Focus Detail Tooltip via CSS (zero React re-renders on hover) */}
         <div
           role="tooltip"
-          className={`hidden lg:group-hover:block lg:group-focus-within:block pointer-events-none absolute z-40 bottom-full mb-2 w-56 rounded-xl bg-slate-900 text-white p-3 shadow-xl border border-slate-700 text-left ${
-            item.location === 'CABINET' ? 'right-0' : 'left-0'
-          }`}
+          className={`hidden lg:group-hover:block lg:group-focus-within:block pointer-events-none absolute z-40 w-56 rounded-xl bg-slate-900 text-white p-3 shadow-xl border border-slate-700 text-left ${
+            openTooltipBelow ? 'top-full mt-2' : 'bottom-full mb-2'
+          } ${alignTooltipRight ? 'right-0' : 'left-0'}`}
         >
           <p className="text-xs font-bold leading-snug">{displayName}</p>
           {isTranslated && (
@@ -239,11 +277,11 @@ export default function VisualKitchen({
           <div className="flex items-center justify-between mb-2.5 px-1">
             <div>
               <h2 className="text-base font-bold text-slate-900">{t(locale, 'vk.fridgeTitle')}</h2>
-              <p className="text-xs text-slate-600">
-                {t(locale, 'vk.fridgeSub', {
-                  count: items.filter((i) => i.location === 'FRIDGE' || i.location === 'FREEZER')
-                    .length,
-                })}
+              <p className="hidden lg:block text-xs text-slate-600">
+                {t(locale, 'vk.fridgeSub', { count: fridgeCount })}
+              </p>
+              <p className="lg:hidden text-xs text-slate-600">
+                {t(locale, 'vk.fridgeSubTouch', { count: fridgeCount })}
               </p>
             </div>
             {useTodayMode && (
@@ -255,12 +293,12 @@ export default function VisualKitchen({
           </div>
 
           <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-0">
-            {/* MAIN FRIDGE BODY (no overflow-hidden so freezer hover tooltips are never clipped) */}
+            {/* MAIN FRIDGE BODY (no overflow-hidden so hover tooltips are never clipped) */}
             <div className="sm:col-span-8 bg-[#F8FAFC] border-[3px] border-slate-800 rounded-t-[26px] rounded-b-[20px] sm:rounded-tr-none sm:rounded-br-none shadow-[0_10px_0_#CBD5E1] flex flex-col">
               {/* TOP FREEZER COMPARTMENT */}
               <div
                 onDragOver={(e) => handleDragOverZone(e, 'freezer')}
-                onDragLeave={() => setDragOverZone(null)}
+                onDragLeave={(e) => handleDragLeaveZone(e, 'freezer')}
                 onDrop={(e) => handleDropZone(e, 'FREEZER', 'freezer')}
                 data-testid="zone-freezer"
                 className={`bg-gradient-to-b from-[#DCEFFE] to-[#EAF5FF] border-b-[3px] border-slate-800 rounded-t-[23px] sm:rounded-tr-none p-3.5 transition-colors ${
@@ -274,8 +312,8 @@ export default function VisualKitchen({
                   </span>
                 </div>
                 <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-300/90">
-                  {byZone('freezer').length > 0
-                    ? byZone('freezer').map((item) => renderShelfTile(item))
+                  {itemsByZone.freezer.length > 0
+                    ? itemsByZone.freezer.map((item) => renderShelfTile(item))
                     : renderEmptyShelfHint(t(locale, 'vk.freezerHint'))}
                 </div>
               </div>
@@ -292,7 +330,7 @@ export default function VisualKitchen({
                 {/* Shelf 1: Dairy & Ready-to-eat */}
                 <div
                   onDragOver={(e) => handleDragOverZone(e, 'fridge_top')}
-                  onDragLeave={() => setDragOverZone(null)}
+                  onDragLeave={(e) => handleDragLeaveZone(e, 'fridge_top')}
                   onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_top')}
                   data-testid="zone-fridge-top"
                   className={`rounded-lg p-1.5 transition-colors ${
@@ -303,8 +341,8 @@ export default function VisualKitchen({
                     {t(locale, 'vk.shelfTop')}
                   </p>
                   <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_0_rgba(14,165,233,0.12)]">
-                    {byZone('fridge_top').length > 0
-                      ? byZone('fridge_top').map((item) => renderShelfTile(item))
+                    {itemsByZone.fridge_top.length > 0
+                      ? itemsByZone.fridge_top.map((item) => renderShelfTile(item))
                       : renderEmptyShelfHint(t(locale, 'vk.shelfTopHint'))}
                   </div>
                 </div>
@@ -312,7 +350,7 @@ export default function VisualKitchen({
                 {/* Shelf 2: Meat & Seafood */}
                 <div
                   onDragOver={(e) => handleDragOverZone(e, 'fridge_mid')}
-                  onDragLeave={() => setDragOverZone(null)}
+                  onDragLeave={(e) => handleDragLeaveZone(e, 'fridge_mid')}
                   onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_mid')}
                   data-testid="zone-fridge-mid"
                   className={`rounded-lg p-1.5 transition-colors ${
@@ -323,8 +361,8 @@ export default function VisualKitchen({
                     {t(locale, 'vk.shelfMid')}
                   </p>
                   <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_0_rgba(14,165,233,0.12)]">
-                    {byZone('fridge_mid').length > 0
-                      ? byZone('fridge_mid').map((item) => renderShelfTile(item))
+                    {itemsByZone.fridge_mid.length > 0
+                      ? itemsByZone.fridge_mid.map((item) => renderShelfTile(item))
                       : renderEmptyShelfHint(t(locale, 'vk.shelfMidHint'))}
                   </div>
                 </div>
@@ -332,7 +370,7 @@ export default function VisualKitchen({
                 {/* Shelf 3: Crisper Drawer (Fresh Produce) */}
                 <div
                   onDragOver={(e) => handleDragOverZone(e, 'fridge_crisper')}
-                  onDragLeave={() => setDragOverZone(null)}
+                  onDragLeave={(e) => handleDragLeaveZone(e, 'fridge_crisper')}
                   onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_crisper')}
                   data-testid="zone-fridge-crisper"
                   className={`rounded-xl bg-emerald-50/75 border-2 border-emerald-200 p-2.5 transition-colors ${
@@ -346,8 +384,8 @@ export default function VisualKitchen({
                     <div className="w-10 h-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
                   </div>
                   <div className="min-h-[96px] flex flex-wrap items-end gap-2">
-                    {byZone('fridge_crisper').length > 0
-                      ? byZone('fridge_crisper').map((item) => renderShelfTile(item))
+                    {itemsByZone.fridge_crisper.length > 0
+                      ? itemsByZone.fridge_crisper.map((item) => renderShelfTile(item))
                       : renderEmptyShelfHint(t(locale, 'vk.shelfCrisperHint'))}
                   </div>
                 </div>
@@ -357,7 +395,7 @@ export default function VisualKitchen({
             {/* OPEN SWING-OUT FRIDGE DOOR */}
             <div
               onDragOver={(e) => handleDragOverZone(e, 'fridge_door')}
-              onDragLeave={() => setDragOverZone(null)}
+              onDragLeave={(e) => handleDragLeaveZone(e, 'fridge_door')}
               onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_door')}
               data-testid="zone-fridge-door"
               className={`sm:col-span-4 mt-3 sm:mt-0 bg-[#EEF6FB] border-[3px] sm:border-l-0 border-slate-800 rounded-[20px] sm:rounded-l-none sm:rounded-r-[24px] shadow-[0_10px_0_#CBD5E1] p-3 flex flex-col justify-between gap-3 transition-colors ${
@@ -410,9 +448,7 @@ export default function VisualKitchen({
                 {t(locale, 'vk.cabinetTitle')}
               </h2>
               <p className="text-xs text-slate-600">
-                {t(locale, 'vk.cabinetSub', {
-                  count: items.filter((i) => i.location === 'CABINET').length,
-                })}
+                {t(locale, 'vk.cabinetSub', { count: cabinetCount })}
               </p>
             </div>
             <span className="text-xs text-amber-900 font-semibold">{t(locale, 'vk.roomTemp')}</span>
@@ -423,7 +459,7 @@ export default function VisualKitchen({
               {/* Cabinet Shelf 1 */}
               <div
                 onDragOver={(e) => handleDragOverZone(e, 'cabinet_top')}
-                onDragLeave={() => setDragOverZone(null)}
+                onDragLeave={(e) => handleDragLeaveZone(e, 'cabinet_top')}
                 onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_top')}
                 data-testid="zone-cabinet-top"
                 className={`rounded-lg p-1.5 transition-colors ${
@@ -434,8 +470,8 @@ export default function VisualKitchen({
                   {t(locale, 'vk.cabTop')}
                 </p>
                 <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
-                  {byZone('cabinet_top').length > 0
-                    ? byZone('cabinet_top').map((item) => renderShelfTile(item))
+                  {itemsByZone.cabinet_top.length > 0
+                    ? itemsByZone.cabinet_top.map((item) => renderShelfTile(item))
                     : renderEmptyShelfHint(t(locale, 'vk.cabTopHint'), true)}
                 </div>
               </div>
@@ -443,7 +479,7 @@ export default function VisualKitchen({
               {/* Cabinet Shelf 2 */}
               <div
                 onDragOver={(e) => handleDragOverZone(e, 'cabinet_mid')}
-                onDragLeave={() => setDragOverZone(null)}
+                onDragLeave={(e) => handleDragLeaveZone(e, 'cabinet_mid')}
                 onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_mid')}
                 data-testid="zone-cabinet-mid"
                 className={`rounded-lg p-1.5 transition-colors ${
@@ -454,8 +490,8 @@ export default function VisualKitchen({
                   {t(locale, 'vk.cabMid')}
                 </p>
                 <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
-                  {byZone('cabinet_mid').length > 0
-                    ? byZone('cabinet_mid').map((item) => renderShelfTile(item))
+                  {itemsByZone.cabinet_mid.length > 0
+                    ? itemsByZone.cabinet_mid.map((item) => renderShelfTile(item))
                     : renderEmptyShelfHint(t(locale, 'vk.cabMidHint'), true)}
                 </div>
               </div>
@@ -463,7 +499,7 @@ export default function VisualKitchen({
               {/* Cabinet Shelf 3 */}
               <div
                 onDragOver={(e) => handleDragOverZone(e, 'cabinet_bottom')}
-                onDragLeave={() => setDragOverZone(null)}
+                onDragLeave={(e) => handleDragLeaveZone(e, 'cabinet_bottom')}
                 onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_bottom')}
                 data-testid="zone-cabinet-bottom"
                 className={`rounded-lg p-1.5 transition-colors ${
@@ -474,8 +510,8 @@ export default function VisualKitchen({
                   {t(locale, 'vk.cabBottom')}
                 </p>
                 <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
-                  {byZone('cabinet_bottom').length > 0
-                    ? byZone('cabinet_bottom').map((item) => renderShelfTile(item))
+                  {itemsByZone.cabinet_bottom.length > 0
+                    ? itemsByZone.cabinet_bottom.map((item) => renderShelfTile(item))
                     : renderEmptyShelfHint(t(locale, 'vk.cabBottomHint'), true)}
                 </div>
               </div>

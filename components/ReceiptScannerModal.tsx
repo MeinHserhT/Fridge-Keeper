@@ -27,7 +27,9 @@ import type {
 import {
   classifyItemHeuristic,
   computeScaledDimensions,
+  DEFAULT_CATEGORY_VISUALS,
   DEFAULT_CURRENCY,
+  DEFAULT_SHELF_LIFE_DAYS,
   findDuplicateReceipt,
   formatMoney,
   getTodayIso,
@@ -37,7 +39,7 @@ import {
   VALID_CATEGORIES,
   VALID_UNITS,
 } from '@/lib/inventory-logic';
-import { getCategoryLabel, getLanguageLabel, t, type Locale } from '@/lib/i18n';
+import { getCategoryLabel, getLanguageLabel, getUnitLabel, t, type Locale } from '@/lib/i18n';
 import Modal from './Modal';
 
 interface ReceiptScannerModalProps {
@@ -62,8 +64,35 @@ type DailyScanQuotaState =
   | { status: 'unavailable' };
 
 const DEFAULT_CROP: CropBounds = { top: 0, bottom: 0, left: 0, right: 0 };
-const MAX_UPLOAD_BASE64_LENGTH = 5_000_000; // ~3.75 MB decoded, safely below 4 MB server cap
+const MAX_UPLOAD_BASE64_LENGTH = 3_800_000; // Fits safely under 4 MB server / 4.5 MB Vercel body limit
 const SCAN_TIMEOUT_MS = 60_000;
+
+function mapScanServerError(
+  code: string | undefined,
+  fallbackError: string | undefined,
+  locale: Locale
+): string {
+  switch (code) {
+    case 'API_KEY_MISSING':
+      return t(locale, 'scan.errApiKeyMissing');
+    case 'RATE_LIMITED':
+      return t(locale, 'scan.errRateLimited');
+    case 'EMPTY_RESPONSE':
+      return t(locale, 'scan.errEmptyResponse');
+    case 'INVALID_RESPONSE':
+      return t(locale, 'scan.errInvalidResponse');
+    case 'EMPTY_SCAN':
+      return t(locale, 'scan.errEmptyScan');
+    case 'UNSUPPORTED_FORMAT':
+      return t(locale, 'scan.errUnsupportedFormat');
+    case 'IMAGE_TOO_LARGE':
+      return t(locale, 'scan.errTooLarge');
+    case 'SCAN_FAILED':
+      return t(locale, 'scan.errScanFailed');
+    default:
+      return fallbackError || t(locale, 'scan.errExtractFailed');
+  }
+}
 
 function parseNonNegativeIntHeader(value: string | null): number | null {
   if (!value) return null;
@@ -138,23 +167,42 @@ async function resizeAndCropImage(
     const sw = Math.max(20, Math.round(((100 - crop.left - crop.right) / 100) * img.naturalWidth));
     const sh = Math.max(20, Math.round(((100 - crop.top - crop.bottom) / 100) * img.naturalHeight));
 
-    const scaled = computeScaledDimensions(sw, sh);
+    const initial = computeScaledDimensions(sw, sh);
     const canvas = document.createElement('canvas');
-    canvas.width = scaled.width;
-    canvas.height = scaled.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
+    const renderAtSize = (targetW: number, targetH: number): CanvasRenderingContext2D | null => {
+      canvas.width = Math.max(1, targetW);
+      canvas.height = Math.max(1, targetH);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      return ctx;
+    };
+
+    if (!renderAtSize(initial.width, initial.height)) {
       return { base64: src, mimeType, decodedOnCanvas: false };
     }
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, scaled.width, scaled.height);
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, scaled.width, scaled.height);
 
-    // Retry with lower JPEG quality if still near the 4 MB request cap
+    // Progressively lower JPEG quality, then downscale dimensions if still over the request cap
     let dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-    if (dataUrl.length > MAX_UPLOAD_BASE64_LENGTH) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+    for (const quality of [0.72, 0.6]) {
+      if (dataUrl.length <= MAX_UPLOAD_BASE64_LENGTH) break;
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
     }
+
+    let curW = initial.width;
+    let curH = initial.height;
+    for (let pass = 0; pass < 2 && dataUrl.length > MAX_UPLOAD_BASE64_LENGTH; pass++) {
+      curW = Math.max(120, Math.round(curW * 0.8));
+      curH = Math.max(120, Math.round(curH * 0.8));
+      if (!renderAtSize(curW, curH)) break;
+      for (const quality of [0.72, 0.6]) {
+        dataUrl = canvas.toDataURL('image/jpeg', quality);
+        if (dataUrl.length <= MAX_UPLOAD_BASE64_LENGTH) break;
+      }
+    }
+
     return { base64: dataUrl, mimeType: 'image/jpeg', decodedOnCanvas: true };
   } catch {
     return { base64: src, mimeType, decodedOnCanvas: false };
@@ -191,6 +239,8 @@ export default function ReceiptScannerModal({
     detectedLanguage: 'en',
     items: [],
   }));
+  const [numericDrafts, setNumericDrafts] = useState<Record<string, string>>({});
+  const [receiptTotalDraft, setReceiptTotalDraft] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -412,11 +462,13 @@ export default function ReceiptScannerModal({
       }
 
       if (!res.ok || !data?.draft) {
-        setScanError(data?.error || t(locale, 'scan.errExtractFailed'));
+        setScanError(mapScanServerError(data?.code, data?.error, locale));
         return;
       }
 
       setDraft(data.draft);
+      setNumericDrafts({});
+      setReceiptTotalDraft(null);
       setStep('review');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -445,7 +497,51 @@ export default function ReceiptScannerModal({
       detectedLanguage: locale,
       items: [createBlankLine(`manual-${Date.now()}`)],
     });
+    setNumericDrafts({});
+    setReceiptTotalDraft(null);
     setStep('review');
+  };
+
+  const getNumericInputValue = (
+    lineId: string,
+    field: 'quantity' | 'unitPrice' | 'lineTotal',
+    numericValue: number
+  ): string => {
+    const key = `${lineId}:${field}`;
+    return key in numericDrafts ? numericDrafts[key] : String(numericValue);
+  };
+
+  const clearNumericDraftKeys = (...keys: string[]) => {
+    setNumericDrafts((prev) => {
+      if (!keys.some((k) => k in prev)) return prev;
+      const next = { ...prev };
+      for (const k of keys) {
+        delete next[k];
+      }
+      return next;
+    });
+  };
+
+  const handleLineNumericChange = (
+    lineId: string,
+    field: 'quantity' | 'unitPrice' | 'lineTotal',
+    raw: string
+  ) => {
+    const key = `${lineId}:${field}`;
+    setNumericDrafts((prev) => {
+      const next: Record<string, string> = { ...prev, [key]: raw };
+      if (field === 'quantity' || field === 'unitPrice') {
+        delete next[`${lineId}:lineTotal`];
+      } else if (field === 'lineTotal') {
+        delete next[`${lineId}:unitPrice`];
+      }
+      return next;
+    });
+    const trimmed = raw.trim();
+    const parsed = trimmed === '' ? 0 : Number(trimmed);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      updateLine(lineId, { [field]: parsed });
+    }
   };
 
   const updateLine = (lineId: string, patch: Partial<ParsedReceiptLine>) => {
@@ -463,6 +559,24 @@ export default function ReceiptScannerModal({
         if (patch.quantity !== undefined || patch.unitPrice !== undefined) {
           if (patch.lineTotal === undefined) {
             next.lineTotal = roundMoney(next.quantity * next.unitPrice);
+          }
+        } else if (patch.lineTotal !== undefined && patch.unitPrice === undefined) {
+          next.unitPrice =
+            next.quantity > 0 ? roundMoney(next.lineTotal / next.quantity) : roundMoney(next.lineTotal);
+        }
+        if (patch.category !== undefined && patch.category !== row.category) {
+          const visuals = DEFAULT_CATEGORY_VISUALS[patch.category];
+          next.iconKey = visuals.iconKey;
+          next.emoji = visuals.emoji;
+          if (next.location !== 'FREEZER') {
+            next.shelfLifeDays = visuals.shelfLifeDays;
+          }
+        }
+        if (patch.location !== undefined && patch.location !== row.location) {
+          if (patch.location === 'FREEZER') {
+            next.shelfLifeDays = Math.max(next.shelfLifeDays, DEFAULT_SHELF_LIFE_DAYS.frozen);
+          } else if (row.location === 'FREEZER' && next.category !== 'frozen') {
+            next.shelfLifeDays = DEFAULT_SHELF_LIFE_DAYS[next.category];
           }
         }
         return next;
@@ -508,6 +622,7 @@ export default function ReceiptScannerModal({
       ...prev,
       items: prev.items.filter((r) => r.id !== lineId),
     }));
+    clearNumericDraftKeys(`${lineId}:quantity`, `${lineId}:unitPrice`, `${lineId}:lineTotal`);
   };
 
   const handleConfirm = (forceDuplicate = false) => {
@@ -518,12 +633,21 @@ export default function ReceiptScannerModal({
           i.englishName.trim().length > 0 ||
           (i.vietnameseName?.trim().length ?? 0) > 0
       )
-      .map((i) => ({
-        ...i,
-        quantity: Number.isFinite(i.quantity) && i.quantity > 0 ? i.quantity : 1,
-        unitPrice: Number.isFinite(i.unitPrice) && i.unitPrice >= 0 ? i.unitPrice : 0,
-        lineTotal: Number.isFinite(i.lineTotal) && i.lineTotal >= 0 ? i.lineTotal : 0,
-      }));
+      .map((i) => {
+        const trimmedOrig = i.originalName.trim();
+        const trimmedEn = i.englishName.trim();
+        const trimmedVi = i.vietnameseName?.trim() || undefined;
+        const fallbackName = trimmedOrig || trimmedEn || trimmedVi || '';
+        return {
+          ...i,
+          originalName: trimmedOrig || fallbackName,
+          englishName: trimmedEn || fallbackName,
+          vietnameseName: trimmedVi,
+          quantity: Number.isFinite(i.quantity) && i.quantity > 0 ? i.quantity : 1,
+          unitPrice: Number.isFinite(i.unitPrice) && i.unitPrice >= 0 ? i.unitPrice : 0,
+          lineTotal: Number.isFinite(i.lineTotal) && i.lineTotal >= 0 ? i.lineTotal : 0,
+        };
+      });
     if (validItems.length === 0) {
       setScanError(t(locale, 'scan.errNoItems'));
       return;
@@ -553,13 +677,19 @@ export default function ReceiptScannerModal({
 
   const canOpenReview = draft.items.length > 0;
   const displayNameForRow = (row: ParsedReceiptLine) =>
-    locale === 'vi' ? (row.vietnameseName ?? row.englishName) : row.englishName;
+    locale === 'vi'
+      ? row.vietnameseName !== undefined
+        ? row.vietnameseName
+        : row.englishName
+      : row.englishName;
 
   const updateDisplayName = (row: ParsedReceiptLine, value: string) => {
     if (locale === 'vi') {
+      const shouldMirrorEnglish =
+        !row.englishName || row.englishName === (row.vietnameseName ?? '');
       updateLine(row.id, {
         vietnameseName: value,
-        englishName: row.englishName || value,
+        ...(shouldMirrorEnglish ? { englishName: value } : {}),
       });
     } else {
       updateLine(row.id, { englishName: value });
@@ -926,9 +1056,9 @@ export default function ReceiptScannerModal({
                   <input
                     type="text"
                     value={draft.storeName}
-                    onChange={(e) => setDraft({ ...draft, storeName: e.target.value })}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, storeName: e.target.value }))}
                     placeholder={t(locale, 'scan.storePlaceholder')}
-                    className="min-h-[38px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    className="min-h-[44px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
@@ -938,8 +1068,8 @@ export default function ReceiptScannerModal({
                   <input
                     type="date"
                     value={draft.purchaseDate}
-                    onChange={(e) => setDraft({ ...draft, purchaseDate: e.target.value })}
-                    className="min-h-[38px] px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    onChange={(e) => setDraft((prev) => ({ ...prev, purchaseDate: e.target.value }))}
+                    className="min-h-[44px] px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
@@ -948,8 +1078,8 @@ export default function ReceiptScannerModal({
                   </span>
                   <select
                     value={draft.currency}
-                    onChange={(e) => setDraft({ ...draft, currency: e.target.value })}
-                    className="min-h-[38px] px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    onChange={(e) => setDraft((prev) => ({ ...prev, currency: e.target.value }))}
+                    className="min-h-[44px] px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                   >
                     {currencyOptions.map((c) => (
                       <option key={c} value={c}>
@@ -966,11 +1096,18 @@ export default function ReceiptScannerModal({
                     type="number"
                     step="any"
                     min="0"
-                    value={draft.receiptTotal}
-                    onChange={(e) =>
-                      setDraft({ ...draft, receiptTotal: Number(e.target.value) || 0 })
-                    }
-                    className="min-h-[38px] px-3 py-1.5 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    value={receiptTotalDraft ?? String(draft.receiptTotal)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setReceiptTotalDraft(raw);
+                      const trimmed = raw.trim();
+                      const parsed = trimmed === '' ? 0 : Number(trimmed);
+                      if (Number.isFinite(parsed) && parsed >= 0) {
+                        setDraft((prev) => ({ ...prev, receiptTotal: parsed }));
+                      }
+                    }}
+                    onBlur={() => setReceiptTotalDraft(null)}
+                    className="min-h-[44px] px-3 py-1.5 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </label>
               </div>
@@ -1029,7 +1166,7 @@ export default function ReceiptScannerModal({
                             }
                             onBlur={() => inferCategoryOnBlur(row.id)}
                             placeholder={t(locale, 'scan.receiptPrintPlaceholder')}
-                            className="mt-0.5 w-full min-h-[40px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                            className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </label>
                         <label className="block">
@@ -1048,7 +1185,7 @@ export default function ReceiptScannerModal({
                                 ? t(locale, 'scan.vietnameseNamePlaceholder')
                                 : t(locale, 'scan.englishNamePlaceholder')
                             }
-                            className="mt-0.5 w-full min-h-[40px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                            className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </label>
                       </div>
@@ -1058,13 +1195,13 @@ export default function ReceiptScannerModal({
                         aria-label={t(locale, 'scan.removeLineAria', {
                           name: displayNameForRow(row) || row.originalName || 'item',
                         })}
-                        className="min-w-[40px] min-h-[40px] rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors shrink-0 mt-4"
+                        className="min-w-[44px] min-h-[44px] rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors shrink-0 mt-4"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <label className="block">
                         <span className="text-[11px] font-medium text-slate-600">
                           {t(locale, 'scan.colQty')}
@@ -1073,11 +1210,12 @@ export default function ReceiptScannerModal({
                           type="number"
                           step="any"
                           min="0.01"
-                          value={row.quantity}
+                          value={getNumericInputValue(row.id, 'quantity', row.quantity)}
                           onChange={(e) =>
-                            updateLine(row.id, { quantity: Number(e.target.value) || 0 })
+                            handleLineNumericChange(row.id, 'quantity', e.target.value)
                           }
-                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-lg"
+                          onBlur={() => clearNumericDraftKeys(`${row.id}:quantity`)}
+                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-lg"
                         />
                       </label>
                       <label className="block">
@@ -1089,14 +1227,33 @@ export default function ReceiptScannerModal({
                           onChange={(e) =>
                             updateLine(row.id, { unit: e.target.value as GroceryUnit })
                           }
-                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
                         >
                           {VALID_UNITS.map((u) => (
                             <option key={u} value={u}>
-                              {u}
+                              {getUnitLabel(u, locale)}
                             </option>
                           ))}
                         </select>
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="text-[11px] font-medium text-slate-600">
+                          {t(locale, 'scan.colUnitPrice')}
+                        </span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={getNumericInputValue(row.id, 'unitPrice', row.unitPrice)}
+                          onChange={(e) =>
+                            handleLineNumericChange(row.id, 'unitPrice', e.target.value)
+                          }
+                          onBlur={() => clearNumericDraftKeys(`${row.id}:unitPrice`)}
+                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-lg"
+                        />
                       </label>
                       <label className="block">
                         <span className="text-[11px] font-medium text-slate-600">
@@ -1106,11 +1263,12 @@ export default function ReceiptScannerModal({
                           type="number"
                           step="any"
                           min="0"
-                          value={row.lineTotal}
+                          value={getNumericInputValue(row.id, 'lineTotal', row.lineTotal)}
                           onChange={(e) =>
-                            updateLine(row.id, { lineTotal: Number(e.target.value) || 0 })
+                            handleLineNumericChange(row.id, 'lineTotal', e.target.value)
                           }
-                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs font-mono tabular-nums font-semibold border border-slate-200 rounded-lg"
+                          onBlur={() => clearNumericDraftKeys(`${row.id}:lineTotal`)}
+                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs font-mono tabular-nums font-semibold border border-slate-200 rounded-lg"
                         />
                       </label>
                     </div>
@@ -1125,7 +1283,7 @@ export default function ReceiptScannerModal({
                           onChange={(e) =>
                             updateLine(row.id, { location: e.target.value as StorageLocation })
                           }
-                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
                         >
                           <option value="FRIDGE">{t(locale, 'scan.storageFridge')}</option>
                           <option value="FREEZER">{t(locale, 'scan.storageFreezer')}</option>
@@ -1141,7 +1299,7 @@ export default function ReceiptScannerModal({
                           onChange={(e) =>
                             updateLine(row.id, { category: e.target.value as FoodCategory })
                           }
-                          className="mt-0.5 w-full min-h-[40px] px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
                         >
                           {VALID_CATEGORIES.map((c) => (
                             <option key={c} value={c}>
@@ -1218,10 +1376,11 @@ export default function ReceiptScannerModal({
                             step="any"
                             min="0.01"
                             aria-label={t(locale, 'scan.colQty')}
-                            value={row.quantity}
+                            value={getNumericInputValue(row.id, 'quantity', row.quantity)}
                             onChange={(e) =>
-                              updateLine(row.id, { quantity: Number(e.target.value) || 0 })
+                              handleLineNumericChange(row.id, 'quantity', e.target.value)
                             }
+                            onBlur={() => clearNumericDraftKeys(`${row.id}:quantity`)}
                             className="w-full px-2 py-1.5 text-xs text-right font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </td>
@@ -1236,7 +1395,7 @@ export default function ReceiptScannerModal({
                           >
                             {VALID_UNITS.map((u) => (
                               <option key={u} value={u}>
-                                {u}
+                                {getUnitLabel(u, locale)}
                               </option>
                             ))}
                           </select>
@@ -1247,10 +1406,11 @@ export default function ReceiptScannerModal({
                             step="any"
                             min="0"
                             aria-label={t(locale, 'scan.colUnitPrice')}
-                            value={row.unitPrice}
+                            value={getNumericInputValue(row.id, 'unitPrice', row.unitPrice)}
                             onChange={(e) =>
-                              updateLine(row.id, { unitPrice: Number(e.target.value) || 0 })
+                              handleLineNumericChange(row.id, 'unitPrice', e.target.value)
                             }
+                            onBlur={() => clearNumericDraftKeys(`${row.id}:unitPrice`)}
                             className="w-full px-2 py-1.5 text-xs text-right font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </td>
@@ -1260,10 +1420,11 @@ export default function ReceiptScannerModal({
                             step="any"
                             min="0"
                             aria-label={t(locale, 'scan.colLineTotal')}
-                            value={row.lineTotal}
+                            value={getNumericInputValue(row.id, 'lineTotal', row.lineTotal)}
                             onChange={(e) =>
-                              updateLine(row.id, { lineTotal: Number(e.target.value) || 0 })
+                              handleLineNumericChange(row.id, 'lineTotal', e.target.value)
                             }
+                            onBlur={() => clearNumericDraftKeys(`${row.id}:lineTotal`)}
                             className="w-full px-2 py-1.5 text-xs text-right font-mono tabular-nums font-semibold border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                         </td>

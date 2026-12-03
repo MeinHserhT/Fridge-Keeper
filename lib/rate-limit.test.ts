@@ -352,3 +352,58 @@ test('Firestore backend tracks daily scan quota, deduplicates receipts, and cach
   assert.equal(nextDay.allowed, true);
 });
 
+test('unlimited mode (DAILY_RECEIPT_SCAN_LIMIT=0) skips Firestore quota transaction while still caching draft', async () => {
+  resetInMemoryQuotaForTests();
+  const store = new Map<string, Record<string, unknown>>();
+  let transactionCalls = 0;
+
+  const firestore = {
+    collection(name: string) {
+      return {
+        doc(id: string) {
+          const path = `${name}/${id}`;
+          return {
+            async get() {
+              const data = store.get(path);
+              return {
+                exists: data !== undefined,
+                data: () => (data ? { ...data } : undefined),
+              };
+            },
+            async set(data: Record<string, unknown>) {
+              store.set(path, { ...data });
+            },
+          };
+        },
+      };
+    },
+    async runTransaction<T>(): Promise<T> {
+      transactionCalls += 1;
+      throw new Error('runTransaction should not be called when daily limit is 0');
+    },
+  };
+
+  const day1 = Date.UTC(2026, 11, 5, 10, 0, 0);
+  const draft = makeDraft({ storeName: 'Unlimited Market', receiptTotal: 18.0 });
+  const hash = hashReceiptImage('unlimited-photo');
+
+  const rec = await recordParsedReceiptScan('uid-unlimited', hash, draft, {
+    nowMs: day1,
+    firestore,
+    env: { DAILY_RECEIPT_SCAN_LIMIT: '0' },
+  });
+  assert.equal(transactionCalls, 0);
+  assert.equal(rec.limit, 0);
+  assert.equal(rec.used, 0);
+  assert.equal(rec.remaining, 0);
+
+  resetInMemoryQuotaForTests();
+  const cached = await getCachedReceiptDraft('uid-unlimited', hash, {
+    nowMs: day1,
+    firestore,
+    env: { DAILY_RECEIPT_SCAN_LIMIT: '0' },
+  });
+  assert.deepEqual(cached, draft);
+});
+
+

@@ -478,3 +478,36 @@ test('scenario 5: usageLog deduplication, 1000-entry cap, settings 3-way merge, 
   assert.equal(JSON.stringify(local), localBefore);
   assert.equal(JSON.stringify(remote), remoteBefore);
 });
+
+test('scenario 6: 3-way usageLog merge respects Undo and Clear Kitchen deletions while keeping new logs', () => {
+  const logKeep = makeUsage({ id: 'u-keep', timestamp: '2026-12-01T08:00:00.000Z' });
+  const logUndoneLocal = makeUsage({ id: 'u-undo-local', timestamp: '2026-12-01T09:00:00.000Z' });
+  const logUndoneRemote = makeUsage({ id: 'u-undo-remote', timestamp: '2026-12-01T10:00:00.000Z' });
+  const logNewLocal = makeUsage({ id: 'u-new-local', timestamp: '2026-12-01T11:00:00.000Z' });
+  const logNewRemote = makeUsage({ id: 'u-new-remote', timestamp: '2026-12-01T12:00:00.000Z' });
+
+  const base = makeState({
+    usageLog: [logUndoneRemote, logUndoneLocal, logKeep],
+  });
+
+  // Local undid u-undo-local and logged u-new-local
+  const local = makeState({
+    usageLog: [logNewLocal, logUndoneRemote, logKeep],
+  });
+
+  // Remote undid u-undo-remote and logged u-new-remote
+  const remote = makeState({
+    usageLog: [logNewRemote, logUndoneLocal, logKeep],
+  });
+
+  const merged = mergeKitchenState(base, local, remote);
+  assert.deepEqual(
+    merged.usageLog.map((u) => u.id),
+    ['u-new-remote', 'u-new-local', 'u-keep']
+  );
+
+  // Clear Kitchen on local clears all base logs when remote hasn't added any
+  const cleared = mergeKitchenState(base, makeState({ usageLog: [] }), base);
+  assert.deepEqual(cleared.usageLog, []);
+});
+

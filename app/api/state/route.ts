@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAllowedUser } from '@/lib/auth';
 import { parseImportedJsonState } from '@/lib/inventory-logic';
+import { MAX_USAGE_LOG_ENTRIES, normalizeUsageLog } from '@/lib/merge';
 import {
   getCloudStorageBackend,
   readKitchenState,
@@ -11,7 +12,6 @@ import type { FridgeKeeperState } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
-const MAX_USAGE_LOG_ENTRIES = 1000;
 // Stay safely below Firestore's 1 MiB per-document size limit (wrapper fields + JSON overhead)
 const MAX_STATE_PAYLOAD_BYTES = 900 * 1024; // 900 KB
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
@@ -159,13 +159,10 @@ export async function PUT(req: NextRequest) {
     );
   }
 
-  const sanitizedState: FridgeKeeperState =
-    parsedState.state.usageLog.length > MAX_USAGE_LOG_ENTRIES
-      ? {
-          ...parsedState.state,
-          usageLog: parsedState.state.usageLog.slice(0, MAX_USAGE_LOG_ENTRIES),
-        }
-      : parsedState.state;
+  const sanitizedState: FridgeKeeperState = {
+    ...parsedState.state,
+    usageLog: normalizeUsageLog(parsedState.state.usageLog, MAX_USAGE_LOG_ENTRIES),
+  };
 
   const uid = resolveUserUid(auth.user);
   const storage = getCloudStorageBackend();

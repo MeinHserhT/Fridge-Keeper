@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Plus, RotateCcw, ShoppingBag, Trash2 } from 'lucide-react';
 import type { AutoShoppingEntry } from '@/lib/inventory-logic';
 import type { ManualShoppingItem } from '@/lib/types';
@@ -15,6 +15,7 @@ interface ShoppingListViewProps {
   onAddManualItem: (name: string, quantityLabel: string) => void;
   onToggleManualCheck: (id: string) => void;
   onDeleteManualItem: (id: string) => void;
+  onClearCheckedManual: () => void;
 }
 
 export default function ShoppingListView({
@@ -26,18 +27,31 @@ export default function ShoppingListView({
   onAddManualItem,
   onToggleManualCheck,
   onDeleteManualItem,
+  onClearCheckedManual,
 }: ShoppingListViewProps) {
   const [newName, setNewName] = useState('');
-  const [newQty, setNewQty] = useState(() => t(locale, 'shop.defaultQty'));
+  const [newQty, setNewQty] = useState('');
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const defaultQtyLabel = t(locale, 'shop.defaultQty');
+  const checkedManualCount = manualItems.filter((m) => m.checked).length;
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    onAddManualItem(newName.trim(), newQty.trim() || '1');
+    onAddManualItem(newName.trim(), newQty.trim() || defaultQtyLabel);
     setNewName('');
-    setNewQty(t(locale, 'shop.defaultQty'));
+    setNewQty('');
   };
 
   const handleCopy = async () => {
@@ -54,7 +68,13 @@ export default function ShoppingListView({
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 1800);
     } catch {
       setCopyError(t(locale, 'shop.copyError'));
     }
@@ -182,11 +202,22 @@ export default function ShoppingListView({
           aria-label={t(locale, 'shop.extraAria')}
           className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 overflow-hidden"
         >
-          <div className="px-5 py-4 border-b border-slate-100">
-            <h2 className="text-base font-bold text-slate-900">
-              {t(locale, 'shop.extraTitle')}
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">{t(locale, 'shop.extraSub')}</p>
+          <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                {t(locale, 'shop.extraTitle')}
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">{t(locale, 'shop.extraSub')}</p>
+            </div>
+            {checkedManualCount > 0 && (
+              <button
+                type="button"
+                onClick={onClearCheckedManual}
+                className="min-h-[44px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-red-50 hover:text-red-700 hover:border-red-200 transition-colors whitespace-nowrap"
+              >
+                {t(locale, 'shop.clearChecked', { count: checkedManualCount })}
+              </button>
+            )}
           </div>
 
           <form
@@ -212,7 +243,7 @@ export default function ShoppingListView({
               type="text"
               value={newQty}
               onChange={(e) => setNewQty(e.target.value)}
-              placeholder={t(locale, 'shop.qtyPlaceholder')}
+              placeholder={defaultQtyLabel}
               className="w-full sm:w-24 min-h-[44px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
             <button

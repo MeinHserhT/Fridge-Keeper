@@ -91,6 +91,12 @@ export default function HistoryView({
                           amount: formatQuantityBadge(entry.amountUsed, entry.unit, badgeOpts),
                           date: entry.date,
                         })}
+                        {!matched && (
+                          <span className="font-sans text-slate-500">
+                            {' '}
+                            · {t(locale, 'history.itemRemovedNote')}
+                          </span>
+                        )}
                       </p>
                     </div>
                     <button
@@ -134,6 +140,7 @@ export default function HistoryView({
             <ul className="divide-y divide-slate-100">
               {receipts.map((receipt) => {
                 const isOpen = expandedReceiptId === receipt.id;
+                const hasDiff = Math.abs(receipt.receiptTotal - receipt.itemsSum) > 0.05;
                 return (
                   <li key={receipt.id}>
                     <button
@@ -184,7 +191,7 @@ export default function HistoryView({
                                   )}
                                   <span className="text-slate-600">
                                     {' '}
-                                    · {line.quantity} {line.unit} ·{' '}
+                                    · {formatQuantityBadge(line.quantity, line.unit, badgeOpts)} ·{' '}
                                     {getLocationLabel(line.location, locale)}
                                   </span>
                                 </div>
@@ -195,6 +202,13 @@ export default function HistoryView({
                             );
                           })}
                         </ul>
+                        {hasDiff && (
+                          <p className="mt-2 text-[11px] font-mono tabular-nums text-slate-600 text-right">
+                            {t(locale, 'history.itemsSumLabel', {
+                              sum: formatMoney(receipt.itemsSum, receipt.currency),
+                            })}
+                          </p>
+                        )}
                         <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
                           {confirmDeleteReceiptId === receipt.id ? (
                             <div className="flex flex-wrap items-center gap-2">

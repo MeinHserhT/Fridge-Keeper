@@ -510,10 +510,40 @@ export function normalizeUsageLog(
 }
 
 function mergeUsageLog(
+  baseLog: UsageLogEntry[] | null,
   localLog: UsageLogEntry[],
   remoteLog: UsageLogEntry[]
 ): UsageLogEntry[] {
-  return normalizeUsageLog([...localLog, ...remoteLog], MAX_USAGE_LOG_ENTRIES);
+  if (baseLog === null) {
+    return normalizeUsageLog([...localLog, ...remoteLog], MAX_USAGE_LOG_ENTRIES);
+  }
+
+  const baseIds = new Set(baseLog.map((entry) => entry.id));
+  const localIds = new Set(localLog.map((entry) => entry.id));
+  const remoteIds = new Set(remoteLog.map((entry) => entry.id));
+
+  const kept: UsageLogEntry[] = [];
+  const seen = new Set<string>();
+
+  const consider = (entry: UsageLogEntry) => {
+    if (seen.has(entry.id)) return;
+    seen.add(entry.id);
+
+    const inBase = baseIds.has(entry.id);
+    const inLocal = localIds.has(entry.id);
+    const inRemote = remoteIds.has(entry.id);
+
+    // Keep entries present on both sides, or newly added on either side since base.
+    // Entries in base that were removed on either side (Undo / Clear Kitchen) stay deleted.
+    if ((inLocal && inRemote) || (!inBase && (inLocal || inRemote))) {
+      kept.push(entry);
+    }
+  };
+
+  for (const entry of localLog) consider(entry);
+  for (const entry of remoteLog) consider(entry);
+
+  return normalizeUsageLog(kept, MAX_USAGE_LOG_ENTRIES);
 }
 
 function mergeSettings(
@@ -573,7 +603,7 @@ export function mergeKitchenState(
     version: Math.max(local.version || 1, remote.version || 1, 1),
     items: mergeItems(base ? base.items : null, local.items, remote.items),
     receipts: mergeReceipts(base ? base.receipts : null, local.receipts, remote.receipts),
-    usageLog: mergeUsageLog(local.usageLog, remote.usageLog),
+    usageLog: mergeUsageLog(base ? base.usageLog : null, local.usageLog, remote.usageLog),
     manualShoppingList: mergeManualShoppingList(
       base ? base.manualShoppingList : null,
       local.manualShoppingList,
