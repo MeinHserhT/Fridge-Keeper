@@ -12,7 +12,8 @@ import type { FridgeKeeperState } from '@/lib/types';
 export const dynamic = 'force-dynamic';
 
 const MAX_USAGE_LOG_ENTRIES = 1000;
-const MAX_STATE_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2 MB
+// Stay safely below Firestore's 1 MiB per-document size limit (wrapper fields + JSON overhead)
+const MAX_STATE_PAYLOAD_BYTES = 900 * 1024; // 900 KB
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
 
 function resolveUserUid(user: { uid?: string; email: string }): string {
@@ -52,7 +53,8 @@ export async function GET(req: NextRequest) {
   const storage = getCloudStorageBackend();
 
   try {
-    if (sinceParsed.value !== null) {
+    // Firestore bills per full document read regardless of field count, so read once and check version
+    if (sinceParsed.value !== null && storage !== 'firestore') {
       const currentVersion = await readKitchenVersion(uid);
       if (currentVersion === sinceParsed.value) {
         return new NextResponse(null, {
@@ -63,6 +65,13 @@ export async function GET(req: NextRequest) {
     }
 
     const snapshot = await readKitchenState(uid);
+    if (sinceParsed.value !== null && snapshot.version === sinceParsed.value) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: NO_STORE_HEADERS,
+      });
+    }
+
     return NextResponse.json(
       {
         version: snapshot.version,
@@ -94,7 +103,7 @@ export async function PUT(req: NextRequest) {
     const contentLength = Number(contentLengthHeader);
     if (Number.isFinite(contentLength) && contentLength > MAX_STATE_PAYLOAD_BYTES) {
       return NextResponse.json(
-        { error: 'Kitchen state payload is too large (max 2 MB).', code: 'PAYLOAD_TOO_LARGE' },
+        { error: 'Kitchen state payload is too large (max 900 KB).', code: 'PAYLOAD_TOO_LARGE' },
         { status: 413, headers: NO_STORE_HEADERS }
       );
     }
@@ -105,7 +114,7 @@ export async function PUT(req: NextRequest) {
     const rawBody = await req.text();
     if (Buffer.byteLength(rawBody, 'utf8') > MAX_STATE_PAYLOAD_BYTES) {
       return NextResponse.json(
-        { error: 'Kitchen state payload is too large (max 2 MB).', code: 'PAYLOAD_TOO_LARGE' },
+        { error: 'Kitchen state payload is too large (max 900 KB).', code: 'PAYLOAD_TOO_LARGE' },
         { status: 413, headers: NO_STORE_HEADERS }
       );
     }

@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import { createEmptyState } from './inventory-logic';
 import type { FridgeKeeperState, InventoryItem } from './types';
 import {
+  buildFirestoreUserDocId,
   buildUserStateKey,
   CAS_WRITE_LUA_SCRIPT,
+  FRIDGE_USERS_COLLECTION,
+  type FirestoreClientLike,
+  type FirestoreDocRefLike,
   getCloudStorageBackend,
   isCloudStoreConfigured,
   readKitchenState,
@@ -392,3 +396,148 @@ test('Upstash REST works with UPSTASH_REDIS_REST_* env vars and surfaces Redis e
     /WRONGTYPE/
   );
 });
+
+function createFakeFirestore(): {
+  client: FirestoreClientLike;
+  store: Map<string, Record<string, unknown>>;
+} {
+  const store = new Map<string, Record<string, unknown>>();
+  const keyMap = new WeakMap<FirestoreDocRefLike, string>();
+
+  const makeRef = (path: string): FirestoreDocRefLike => {
+    const ref: FirestoreDocRefLike = {
+      async get() {
+        const data = store.get(path);
+        return {
+          exists: data !== undefined,
+          data: () => (data ? { ...data } : undefined),
+        };
+      },
+      async set(data: Record<string, unknown>) {
+        store.set(path, { ...data });
+      },
+    };
+    keyMap.set(ref, path);
+    return ref;
+  };
+
+  const client: FirestoreClientLike = {
+    collection(name: string) {
+      return {
+        doc(id: string) {
+          return makeRef(`${name}/${id}`);
+        },
+      };
+    },
+    async runTransaction<T>(
+      fn: (tx: {
+        get(ref: FirestoreDocRefLike): Promise<{
+          exists: boolean;
+          data(): Record<string, unknown> | undefined;
+        }>;
+        set(ref: FirestoreDocRefLike, data: Record<string, unknown>): unknown;
+      }) => Promise<T>
+    ): Promise<T> {
+      const staged = new Map<string, Record<string, unknown>>();
+      const result = await fn({
+        async get(ref) {
+          const path = keyMap.get(ref)!;
+          const data = staged.get(path) ?? store.get(path);
+          return {
+            exists: data !== undefined,
+            data: () => (data ? { ...data } : undefined),
+          };
+        },
+        set(ref, data) {
+          const path = keyMap.get(ref)!;
+          staged.set(path, { ...data });
+        },
+      });
+      for (const [path, data] of staged.entries()) {
+        store.set(path, data);
+      }
+      return result;
+    },
+  };
+
+  return { client, store };
+}
+
+test('Firestore backend takes priority over Redis when Firebase Admin env is configured', () => {
+  const validServiceAccount = JSON.stringify({
+    project_id: 'tabflow-shared',
+    client_email: 'admin@tabflow-shared.iam.gserviceaccount.com',
+    private_key: '-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----\\n',
+  });
+
+  assert.equal(
+    getCloudStorageBackend({
+      FIREBASE_SERVICE_ACCOUNT_JSON: validServiceAccount,
+      KV_REST_API_URL: 'https://kv.upstash.io',
+      KV_REST_API_TOKEN: 'kv-token',
+    }),
+    'firestore'
+  );
+  assert.equal(
+    isCloudStoreConfigured({ FIREBASE_SERVICE_ACCOUNT_JSON: validServiceAccount }),
+    true
+  );
+  assert.equal(
+    getCloudStorageBackend({ GOOGLE_APPLICATION_CREDENTIALS: '/tmp/sa.json' }),
+    'firestore'
+  );
+  // Malformed service account falls back cleanly
+  assert.equal(
+    getCloudStorageBackend({ FIREBASE_SERVICE_ACCOUNT_JSON: 'not-json' }),
+    'memory'
+  );
+});
+
+test('Firestore backend supports CAS version writes, conflict detection, and safe doc IDs', async () => {
+  const { client, store } = createFakeFirestore();
+  const uid = 'firebaseUid_123-abc';
+
+  assert.equal(buildFirestoreUserDocId(uid), uid);
+  assert.match(buildFirestoreUserDocId('dev:alice@example.com/nested'), /^u_[0-9a-f]{40}$/);
+
+  assert.equal(await readKitchenVersion(uid, { firestore: client }), 0);
+  const empty = await readKitchenState(uid, { firestore: client });
+  assert.deepEqual(empty, { version: 0, state: null, updatedAt: null });
+
+  const stateV1 = makeState([makeItem('milk-1', 'Farm Fresh Milk', 2)]);
+  const w1 = await writeKitchenState(uid, 0, stateV1, {
+    firestore: client,
+    nowIso: '2026-12-03T01:00:00.000Z',
+  });
+  assert.equal(w1.ok, true);
+  if (w1.ok) {
+    assert.equal(w1.version, 1);
+    assert.equal(w1.updatedAt, '2026-12-03T01:00:00.000Z');
+  }
+  assert.equal(store.has(`${FRIDGE_USERS_COLLECTION}/${uid}`), true);
+
+  // Stale expectedVersion (0 instead of 1) returns conflict with latest snapshot
+  const conflict = await writeKitchenState(uid, 0, makeState([]), {
+    firestore: client,
+    nowIso: '2026-12-03T02:00:00.000Z',
+  });
+  assert.equal(conflict.ok, false);
+  if (!conflict.ok) {
+    assert.equal(conflict.conflict, true);
+    assert.equal(conflict.version, 1);
+    assert.equal(conflict.state?.items.length, 1);
+  }
+
+  // Matching expectedVersion (1) succeeds and increments to 2
+  const stateV2 = makeState([makeItem('milk-1', 'Farm Fresh Milk', 1)]);
+  const w2 = await writeKitchenState(uid, 1, stateV2, {
+    firestore: client,
+    nowIso: '2026-12-03T03:00:00.000Z',
+  });
+  assert.equal(w2.ok, true);
+  if (w2.ok) {
+    assert.equal(w2.version, 2);
+  }
+  assert.equal(await readKitchenVersion(uid, { firestore: client }), 2);
+});
+

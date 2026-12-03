@@ -1,7 +1,35 @@
+import crypto from 'node:crypto';
 import type { FridgeKeeperState } from './types';
+import { getAdminFirestore, isFirebaseAdminConfigured } from './firebase-admin';
 
 export type KitchenState = FridgeKeeperState;
-export type CloudStorageBackend = 'redis' | 'memory';
+export type CloudStorageBackend = 'firestore' | 'redis' | 'memory';
+
+export const FRIDGE_USERS_COLLECTION = 'fridge_users';
+
+export interface FirestoreDocSnapshotLike {
+  exists: boolean;
+  data(): Record<string, unknown> | undefined;
+}
+
+export interface FirestoreDocRefLike {
+  get(): Promise<FirestoreDocSnapshotLike>;
+  set(data: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface FirestoreTransactionLike {
+  get(ref: FirestoreDocRefLike): Promise<FirestoreDocSnapshotLike>;
+  set(ref: FirestoreDocRefLike, data: Record<string, unknown>): unknown;
+}
+
+export interface FirestoreCollectionLike {
+  doc(id: string): FirestoreDocRefLike;
+}
+
+export interface FirestoreClientLike {
+  collection(name: string): FirestoreCollectionLike;
+  runTransaction<T>(fn: (tx: FirestoreTransactionLike) => Promise<T>): Promise<T>;
+}
 
 export interface KitchenStateSnapshot {
   version: number;
@@ -27,6 +55,7 @@ export type WriteKitchenStateResult =
 export interface KitchenStoreOptions {
   env?: Record<string, string | undefined>;
   fetchFn?: typeof fetch;
+  firestore?: FirestoreClientLike | null;
   nowIso?: string;
 }
 
@@ -84,13 +113,15 @@ function getUpstashRestConfig(
 export function isCloudStoreConfigured(
   env: Record<string, string | undefined> = process.env
 ): boolean {
-  return getUpstashRestConfig(env) !== null;
+  return isFirebaseAdminConfigured(env) || getUpstashRestConfig(env) !== null;
 }
 
 export function getCloudStorageBackend(
   env: Record<string, string | undefined> = process.env
 ): CloudStorageBackend {
-  return isCloudStoreConfigured(env) ? 'redis' : 'memory';
+  if (isFirebaseAdminConfigured(env)) return 'firestore';
+  if (getUpstashRestConfig(env) !== null) return 'redis';
+  return 'memory';
 }
 
 function normalizeUid(uid: string): string {
@@ -103,6 +134,24 @@ function normalizeUid(uid: string): string {
 
 export function buildUserStateKey(uid: string): string {
   return `fk:user:${normalizeUid(uid)}:state`;
+}
+
+export function buildFirestoreUserDocId(uid: string): string {
+  const normalized = normalizeUid(uid);
+  if (/^[a-zA-Z0-9_-]{1,128}$/.test(normalized)) {
+    return normalized;
+  }
+  return `u_${crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 40)}`;
+}
+
+function resolveFirestoreClient(
+  opts?: KitchenStoreOptions
+): FirestoreClientLike | null {
+  if (opts?.firestore !== undefined) {
+    return opts.firestore;
+  }
+  const env = opts?.env ?? process.env;
+  return getAdminFirestore(env) as unknown as FirestoreClientLike | null;
 }
 
 function cloneState(state: FridgeKeeperState): FridgeKeeperState {
@@ -153,11 +202,43 @@ async function runUpstashCommand(
   return data?.result;
 }
 
+function parseFirestoreSnapshot(
+  snap: FirestoreDocSnapshotLike
+): KitchenStateSnapshot {
+  if (!snap.exists) {
+    return { version: 0, state: null, updatedAt: null };
+  }
+  const data = snap.data();
+  if (!data) {
+    return { version: 0, state: null, updatedAt: null };
+  }
+  const version = parseVersionNumber(data.version);
+  const state = parseStoredStateJson(data.stateJson);
+  const updatedAt =
+    typeof data.updatedAt === 'string' && data.updatedAt.length > 0
+      ? data.updatedAt
+      : null;
+
+  if (version === 0 || state === null) {
+    return { version: 0, state: null, updatedAt: null };
+  }
+  return { version, state, updatedAt };
+}
+
 export async function readKitchenVersion(
   uid: string,
   opts?: KitchenStoreOptions
 ): Promise<number> {
   const normalizedUid = normalizeUid(uid);
+  const firestore = resolveFirestoreClient(opts);
+
+  if (firestore) {
+    const docId = buildFirestoreUserDocId(normalizedUid);
+    const snap = await firestore.collection(FRIDGE_USERS_COLLECTION).doc(docId).get();
+    if (!snap.exists) return 0;
+    return parseVersionNumber(snap.data()?.version);
+  }
+
   const env = opts?.env ?? process.env;
   const upstash = getUpstashRestConfig(env);
 
@@ -179,6 +260,14 @@ export async function readKitchenState(
   opts?: KitchenStoreOptions
 ): Promise<KitchenStateSnapshot> {
   const normalizedUid = normalizeUid(uid);
+  const firestore = resolveFirestoreClient(opts);
+
+  if (firestore) {
+    const docId = buildFirestoreUserDocId(normalizedUid);
+    const snap = await firestore.collection(FRIDGE_USERS_COLLECTION).doc(docId).get();
+    return parseFirestoreSnapshot(snap);
+  }
+
   const env = opts?.env ?? process.env;
   const upstash = getUpstashRestConfig(env);
 
@@ -231,6 +320,43 @@ export async function writeKitchenState(
 
   const env = opts?.env ?? process.env;
   const updatedAt = opts?.nowIso ?? new Date().toISOString();
+  const firestore = resolveFirestoreClient(opts);
+
+  if (firestore) {
+    const docId = buildFirestoreUserDocId(normalizedUid);
+    const docRef = firestore.collection(FRIDGE_USERS_COLLECTION).doc(docId);
+    const serializedState = JSON.stringify(state);
+
+    return firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(docRef);
+      const current = parseFirestoreSnapshot(snap);
+
+      if (current.version !== expectedVersion) {
+        return {
+          ok: false,
+          conflict: true,
+          version: current.version,
+          state: current.state,
+          updatedAt: current.updatedAt,
+        };
+      }
+
+      const nextVersion = current.version + 1;
+      tx.set(docRef, {
+        version: nextVersion,
+        stateJson: serializedState,
+        updatedAt,
+      });
+
+      return {
+        ok: true,
+        version: nextVersion,
+        state: cloneState(state),
+        updatedAt,
+      };
+    });
+  }
+
   const upstash = getUpstashRestConfig(env);
 
   if (upstash) {
