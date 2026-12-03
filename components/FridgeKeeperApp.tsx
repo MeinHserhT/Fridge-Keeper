@@ -532,6 +532,14 @@ export default function FridgeKeeperApp() {
     autoShoppingEntries.filter((e) => !e.checked).length +
     state.manualShoppingList.filter((m) => !m.checked).length;
 
+  const handleSignOut = async () => {
+    await triggerSignOut();
+    setSettingsOpen(false);
+    setScannerOpen(false);
+    setSelectedItemId(null);
+    setAuth({ status: 'unauthenticated', user: null });
+  };
+
   if (auth.status !== 'authenticated') {
     return (
       <SignInGate
@@ -540,7 +548,11 @@ export default function FridgeKeeperApp() {
         onChangeLocale={handleChangeLocale}
         deniedEmail={auth.deniedEmail}
         authErrorCode={auth.authErrorCode}
-        onSignOut={() => triggerSignOut(locale)}
+        onSignedIn={(user) => setAuth({ status: 'authenticated', user })}
+        onForbidden={(email) =>
+          setAuth({ status: 'forbidden', user: null, deniedEmail: email })
+        }
+        onSignOut={handleSignOut}
       />
     );
   }
@@ -1012,7 +1024,7 @@ export default function FridgeKeeperApp() {
             onChangeLocale={handleChangeLocale}
             state={state}
             userEmail={auth.user?.email ?? null}
-            onSignOut={() => triggerSignOut(locale)}
+            onSignOut={handleSignOut}
             onClose={() => setSettingsOpen(false)}
             onUpdateSettings={handleUpdateSettings}
             onImportState={(nextState) => setState(nextState)}

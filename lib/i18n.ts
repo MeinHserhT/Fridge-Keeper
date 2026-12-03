@@ -384,6 +384,12 @@ const en = {
   'auth.errStartSignIn': 'Could not start Google sign-in. Please try again.',
   'auth.errMissingToken': 'Missing sign-in security token. Please try again.',
   'auth.errSignOut': 'Could not sign out. Please try again.',
+  'auth.errPopupBlocked':
+    'The Google sign-in window was blocked by your browser. Allow popups for this site or open it in Safari or Chrome.',
+  'auth.errUnauthorizedDomain':
+    'This web address is not yet authorized in Firebase Console (Authentication -> Settings -> Authorized domains).',
+  'auth.errNotConfigured':
+    'Firebase sign-in is not configured yet. Add the NEXT_PUBLIC_FIREBASE_* variables in Vercel settings.',
 
   // Error boundary
   'error.title': 'Something went wrong',
@@ -751,6 +757,12 @@ const vi: Record<TranslationKey, string> = {
   'auth.errStartSignIn': 'Không thể bắt đầu đăng nhập Google. Vui lòng thử lại.',
   'auth.errMissingToken': 'Thiếu mã bảo mật đăng nhập. Vui lòng thử lại.',
   'auth.errSignOut': 'Không thể đăng xuất. Vui lòng thử lại.',
+  'auth.errPopupBlocked':
+    'Trình duyệt đang chặn cửa sổ đăng nhập Google. Hãy cho phép mở cửa sổ bật lên hoặc mở trang bằng Safari / Chrome.',
+  'auth.errUnauthorizedDomain':
+    'Tên miền này chưa được thêm vào Firebase Console (Authentication -> Settings -> Authorized domains).',
+  'auth.errNotConfigured':
+    'Chưa cấu hình đăng nhập Firebase. Hãy điền các biến NEXT_PUBLIC_FIREBASE_* trên Vercel.',
 
   // Error boundary
   'error.title': 'Đã xảy ra lỗi',
