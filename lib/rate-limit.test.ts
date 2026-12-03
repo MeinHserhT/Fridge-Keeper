@@ -239,3 +239,116 @@ test('getReceiptScanQuotaStatus reads Upstash REST SCARD without writing', async
   });
   assert.deepEqual(commandsSent, [[['SCARD', 'fk:scan:fps:2026-12-02:uid-upstash-read']]]);
 });
+
+test('Firestore backend tracks daily scan quota, deduplicates receipts, and caches parsed drafts', async () => {
+  resetInMemoryQuotaForTests();
+  const store = new Map<string, Record<string, unknown>>();
+  const keyMap = new WeakMap<object, string>();
+
+  const makeRef = (path: string) => {
+    const ref = {
+      async get() {
+        const data = store.get(path);
+        return {
+          exists: data !== undefined,
+          data: () => (data ? { ...data } : undefined),
+        };
+      },
+      async set(data: Record<string, unknown>) {
+        store.set(path, { ...data });
+      },
+    };
+    keyMap.set(ref, path);
+    return ref;
+  };
+
+  const firestore = {
+    collection(name: string) {
+      return {
+        doc(id: string) {
+          return makeRef(`${name}/${id}`);
+        },
+      };
+    },
+    async runTransaction<T>(
+      fn: (tx: {
+        get(ref: ReturnType<typeof makeRef>): ReturnType<ReturnType<typeof makeRef>['get']>;
+        set(ref: ReturnType<typeof makeRef>, data: Record<string, unknown>): void;
+      }) => Promise<T>
+    ): Promise<T> {
+      const staged = new Map<string, Record<string, unknown>>();
+      const result = await fn({
+        async get(ref) {
+          const path = keyMap.get(ref)!;
+          const data = staged.get(path) ?? store.get(path);
+          return {
+            exists: data !== undefined,
+            data: () => (data ? { ...data } : undefined),
+          };
+        },
+        set(ref, data) {
+          const path = keyMap.get(ref)!;
+          staged.set(path, { ...data });
+        },
+      });
+      for (const [path, data] of staged.entries()) {
+        store.set(path, data);
+      }
+      return result;
+    },
+  };
+
+  const day1 = Date.UTC(2026, 11, 3, 9, 0, 0);
+  const draft1 = makeDraft({ storeName: 'Village Grocer', receiptTotal: 55.0 });
+  const hashA = hashReceiptImage('firestore-photo-a');
+  const hashB = hashReceiptImage('firestore-photo-b');
+
+  // Empty before first scan
+  const before = await checkDailyReceiptScanQuota('uid-fs-1', {
+    nowMs: day1,
+    firestore,
+    env: {},
+  });
+  assert.equal(before.used, 0);
+  assert.equal(before.remaining, 5);
+
+  // First scan records 1/5 and caches image
+  const rec1 = await recordParsedReceiptScan('uid-fs-1', hashA, draft1, {
+    nowMs: day1,
+    firestore,
+    env: {},
+  });
+  assert.equal(rec1.used, 1);
+  assert.equal(rec1.remaining, 4);
+  assert.equal(rec1.deduplicated, false);
+
+  // Clear local in-memory cache to prove cache hit comes from Firestore
+  resetInMemoryQuotaForTests();
+  const cachedFromFs = await getCachedReceiptDraft('uid-fs-1', hashA, {
+    nowMs: day1,
+    firestore,
+    env: {},
+  });
+  assert.deepEqual(cachedFromFs, draft1);
+
+  // Rescanning same receipt from another angle deduplicates in Firestore transaction
+  const rec2 = await recordParsedReceiptScan('uid-fs-1', hashB, draft1, {
+    nowMs: day1,
+    firestore,
+    env: {},
+  });
+  assert.equal(rec2.deduplicated, true);
+  assert.equal(rec2.used, 1);
+  assert.equal(rec2.remaining, 4);
+
+  // Next day resets cleanly
+  const day2 = Date.UTC(2026, 11, 4, 0, 10, 0);
+  const nextDay = await checkDailyReceiptScanQuota('uid-fs-1', {
+    nowMs: day2,
+    firestore,
+    env: {},
+  });
+  assert.equal(nextDay.used, 0);
+  assert.equal(nextDay.allowed, true);
+});
+

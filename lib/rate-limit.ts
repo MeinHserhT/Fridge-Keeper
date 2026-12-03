@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
 import type { ParsedReceiptDraft } from './types';
+import { getAdminFirestore } from './firebase-admin';
+import type { FirestoreClientLike } from './kitchen-store';
 
 export const DEFAULT_DAILY_SCAN_LIMIT = 5;
+export const FRIDGE_SCAN_QUOTAS_COLLECTION = 'fridge_scan_quotas';
+export const FRIDGE_SCAN_CACHE_COLLECTION = 'fridge_scan_cache';
 
 export interface ScanQuotaStatus {
   allowed: boolean;
@@ -118,6 +122,47 @@ function getUpstashRestConfig(
   return { url: url.replace(/\/+$/, ''), token };
 }
 
+function resolveFirestoreClient(opts?: {
+  env?: Record<string, string | undefined>;
+  firestore?: FirestoreClientLike | null;
+}): FirestoreClientLike | null {
+  if (opts?.firestore !== undefined) {
+    return opts.firestore;
+  }
+  const env = opts?.env ?? process.env;
+  return getAdminFirestore(env) as unknown as FirestoreClientLike | null;
+}
+
+function hashUserKeyForDocId(userKey: string): string {
+  const normalizedUser = userKey.trim().toLowerCase() || 'anonymous';
+  return crypto.createHash('sha256').update(normalizedUser).digest('hex').slice(0, 32);
+}
+
+function makeFirestoreQuotaDocId(dateKey: string, userKey: string): string {
+  return `${dateKey}_${hashUserKeyForDocId(userKey)}`;
+}
+
+function makeFirestoreCacheDocId(dateKey: string, userKey: string, imageHash: string): string {
+  return `${dateKey}_${hashUserKeyForDocId(userKey)}_${imageHash.slice(0, 32)}`;
+}
+
+function isNotExpired(expiresAt: unknown, nowMs: number): boolean {
+  if (expiresAt === undefined || expiresAt === null) return true;
+  if (expiresAt instanceof Date) return expiresAt.getTime() > nowMs;
+  if (
+    typeof expiresAt === 'object' &&
+    'toMillis' in expiresAt &&
+    typeof (expiresAt as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return (expiresAt as { toMillis: () => number }).toMillis() > nowMs;
+  }
+  if (typeof expiresAt === 'string') {
+    const parsed = Date.parse(expiresAt);
+    return Number.isFinite(parsed) ? parsed > nowMs : true;
+  }
+  return true;
+}
+
 async function runUpstashPipeline(
   config: { url: string; token: string },
   commands: Array<Array<string | number>>,
@@ -175,6 +220,7 @@ export async function getCachedReceiptDraft(
     nowMs?: number;
     env?: Record<string, string | undefined>;
     fetchFn?: typeof fetch;
+    firestore?: FirestoreClientLike | null;
   }
 ): Promise<ParsedReceiptDraft | null> {
   const env = opts?.env ?? process.env;
@@ -182,15 +228,37 @@ export async function getCachedReceiptDraft(
   const dateKey = getUtcDateKey(nowMs);
   const cacheKey = makeImageCacheKey(dateKey, userKey, imageHash);
 
-  const upstash = getUpstashRestConfig(env);
-  if (upstash) {
-    const res = await runUpstashPipeline(upstash, [['GET', cacheKey]], opts?.fetchFn ?? fetch);
-    const raw = res?.[0]?.result;
-    if (typeof raw === 'string' && raw) {
-      try {
-        return JSON.parse(raw) as ParsedReceiptDraft;
-      } catch {
-        // Ignore malformed cache entry
+  const firestore = resolveFirestoreClient(opts);
+  if (firestore) {
+    try {
+      const docId = makeFirestoreCacheDocId(dateKey, userKey, imageHash);
+      const snap = await firestore.collection(FRIDGE_SCAN_CACHE_COLLECTION).doc(docId).get();
+      if (snap.exists) {
+        const data = snap.data();
+        if (
+          data &&
+          data.dateKey === dateKey &&
+          isNotExpired(data.expiresAt, nowMs) &&
+          typeof data.draftJson === 'string' &&
+          data.draftJson
+        ) {
+          return JSON.parse(data.draftJson) as ParsedReceiptDraft;
+        }
+      }
+    } catch {
+      // Fall through to local in-memory cache on transient Firestore error
+    }
+  } else {
+    const upstash = getUpstashRestConfig(env);
+    if (upstash) {
+      const res = await runUpstashPipeline(upstash, [['GET', cacheKey]], opts?.fetchFn ?? fetch);
+      const raw = res?.[0]?.result;
+      if (typeof raw === 'string' && raw) {
+        try {
+          return JSON.parse(raw) as ParsedReceiptDraft;
+        } catch {
+          // Ignore malformed cache entry
+        }
       }
     }
   }
@@ -212,6 +280,7 @@ export async function checkDailyReceiptScanQuota(
     limit?: number;
     env?: Record<string, string | undefined>;
     fetchFn?: typeof fetch;
+    firestore?: FirestoreClientLike | null;
   }
 ): Promise<ScanQuotaStatus> {
   const env = opts?.env ?? process.env;
@@ -227,12 +296,37 @@ export async function checkDailyReceiptScanQuota(
   const setKey = makeSetKey(dateKey, userKey);
   let used: number | null = null;
 
-  const upstash = getUpstashRestConfig(env);
-  if (upstash) {
-    const res = await runUpstashPipeline(upstash, [['SCARD', setKey]], opts?.fetchFn ?? fetch);
-    const parsed = Number(res?.[0]?.result);
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      used = parsed;
+  const firestore = resolveFirestoreClient(opts);
+  if (firestore) {
+    try {
+      const docId = makeFirestoreQuotaDocId(dateKey, userKey);
+      const snap = await firestore.collection(FRIDGE_SCAN_QUOTAS_COLLECTION).doc(docId).get();
+      if (!snap.exists) {
+        used = 0;
+      } else {
+        const data = snap.data();
+        if (
+          data &&
+          data.dateKey === dateKey &&
+          isNotExpired(data.expiresAt, nowMs) &&
+          Array.isArray(data.fingerprints)
+        ) {
+          used = data.fingerprints.length;
+        } else {
+          used = 0;
+        }
+      }
+    } catch {
+      used = null;
+    }
+  } else {
+    const upstash = getUpstashRestConfig(env);
+    if (upstash) {
+      const res = await runUpstashPipeline(upstash, [['SCARD', setKey]], opts?.fetchFn ?? fetch);
+      const parsed = Number(res?.[0]?.result);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        used = parsed;
+      }
     }
   }
 
@@ -260,6 +354,7 @@ export async function getReceiptScanQuotaStatus(
     limit?: number;
     env?: Record<string, string | undefined>;
     fetchFn?: typeof fetch;
+    firestore?: FirestoreClientLike | null;
   }
 ): Promise<ReceiptScanQuotaInfo> {
   const nowMs = opts?.nowMs ?? Date.now();
@@ -286,6 +381,7 @@ export async function recordParsedReceiptScan(
     limit?: number;
     env?: Record<string, string | undefined>;
     fetchFn?: typeof fetch;
+    firestore?: FirestoreClientLike | null;
   }
 ): Promise<RecordedScanResult> {
   const env = opts?.env ?? process.env;
@@ -294,6 +390,7 @@ export async function recordParsedReceiptScan(
   const dateKey = getUtcDateKey(nowMs);
   const resetSeconds = secondsUntilNextUtcDay(nowMs);
   const ttlSeconds = resetSeconds + 60;
+  const expiresAt = new Date(nowMs + ttlSeconds * 1000);
 
   const setKey = makeSetKey(dateKey, userKey);
   const cacheKey = makeImageCacheKey(dateKey, userKey, imageHash);
@@ -305,23 +402,76 @@ export async function recordParsedReceiptScan(
   let added: number | null = null;
   let used: number | null = null;
 
-  const upstash = getUpstashRestConfig(env);
-  if (upstash) {
-    const res = await runUpstashPipeline(
-      upstash,
-      [
-        ['SADD', setKey, fingerprint],
-        ['EXPIRE', setKey, ttlSeconds],
-        ['SCARD', setKey],
-        ['SET', cacheKey, JSON.stringify(draft), 'EX', ttlSeconds],
-      ],
-      opts?.fetchFn ?? fetch
-    );
-    const saddRes = Number(res?.[0]?.result);
-    const scardRes = Number(res?.[2]?.result);
-    if (Number.isFinite(saddRes) && Number.isFinite(scardRes)) {
-      added = saddRes;
-      used = scardRes;
+  const firestore = resolveFirestoreClient(opts);
+  if (firestore) {
+    try {
+      const quotaDocId = makeFirestoreQuotaDocId(dateKey, userKey);
+      const quotaRef = firestore.collection(FRIDGE_SCAN_QUOTAS_COLLECTION).doc(quotaDocId);
+
+      const txResult = await firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(quotaRef);
+        const existingData = snap.exists ? snap.data() : undefined;
+        const existingFps: string[] =
+          existingData &&
+          existingData.dateKey === dateKey &&
+          isNotExpired(existingData.expiresAt, nowMs) &&
+          Array.isArray(existingData.fingerprints)
+            ? existingData.fingerprints.filter((fp): fp is string => typeof fp === 'string')
+            : [];
+
+        const alreadyRecorded = existingFps.includes(fingerprint);
+        const nextFps = alreadyRecorded ? existingFps : [...existingFps, fingerprint];
+
+        tx.set(quotaRef, {
+          dateKey,
+          fingerprints: nextFps,
+          expiresAt,
+        });
+
+        return {
+          added: alreadyRecorded ? 0 : 1,
+          used: nextFps.length,
+        };
+      });
+
+      added = txResult.added;
+      used = txResult.used;
+
+      const cacheDocId = makeFirestoreCacheDocId(dateKey, userKey, imageHash);
+      await firestore
+        .collection(FRIDGE_SCAN_CACHE_COLLECTION)
+        .doc(cacheDocId)
+        .set({
+          dateKey,
+          draftJson: JSON.stringify(draft),
+          expiresAt,
+        })
+        .catch(() => {
+          // Best-effort draft caching; quota write already succeeded
+        });
+    } catch {
+      added = null;
+      used = null;
+    }
+  } else {
+    const upstash = getUpstashRestConfig(env);
+    if (upstash) {
+      const res = await runUpstashPipeline(
+        upstash,
+        [
+          ['SADD', setKey, fingerprint],
+          ['EXPIRE', setKey, ttlSeconds],
+          ['SCARD', setKey],
+          ['SET', cacheKey, JSON.stringify(draft), 'EX', ttlSeconds],
+        ],
+        opts?.fetchFn ?? fetch
+      );
+      const saddRes = Number(res?.[0]?.result);
+      const scardRes = Number(res?.[2]?.result);
+      if (Number.isFinite(saddRes) && Number.isFinite(scardRes)) {
+        added = saddRes;
+        used = scardRes;
+      }
     }
   }
 
