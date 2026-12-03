@@ -28,8 +28,11 @@ function mapFirebaseError(err: unknown, locale: Locale): string {
     if (err.code === 'auth/unauthorized-domain') {
       return t(locale, 'auth.errUnauthorizedDomain');
     }
-    if (err.code === 'FIREBASE_CONFIG_MISSING' || err.code === 'AUTH_CONFIG_MISSING') {
+    if (err.code === 'FIREBASE_CONFIG_MISSING') {
       return t(locale, 'auth.errNotConfigured');
+    }
+    if (err.code === 'AUTH_CONFIG_MISSING') {
+      return t(locale, 'auth.errServerNotConfigured');
     }
     return t(locale, 'auth.errorGeneric', { code: err.code });
   }

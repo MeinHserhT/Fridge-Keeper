@@ -298,13 +298,28 @@ export default function ReceiptScannerModal({
         return;
       }
 
-      let data: { draft?: ParsedReceiptDraft; error?: string } | null = null;
+      let data: {
+        draft?: ParsedReceiptDraft;
+        error?: string;
+        code?: string;
+        limit?: number;
+      } | null = null;
       try {
-        data = (await res.json()) as { draft?: ParsedReceiptDraft; error?: string };
+        data = (await res.json()) as {
+          draft?: ParsedReceiptDraft;
+          error?: string;
+          code?: string;
+          limit?: number;
+        };
       } catch {
         setScanError(
           res.status === 413 ? t(locale, 'scan.errTooLarge') : t(locale, 'scan.errUnexpected')
         );
+        return;
+      }
+
+      if (data?.code === 'DAILY_LIMIT_REACHED') {
+        setScanError(t(locale, 'scan.errDailyLimit', { limit: data.limit ?? 10 }));
         return;
       }
 

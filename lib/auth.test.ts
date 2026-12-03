@@ -24,12 +24,18 @@ function signMockFirebaseJwt(
   return `${headerB64}.${payloadB64}.${sigB64}`;
 }
 
-test('allow-list parsing ignores letter case, whitespace, and denies when empty', () => {
+test('allow-list defaults to open for verified Google emails and restricts when emails are listed', () => {
   assert.equal(parseAllowedEmails('').size, 0);
   assert.equal(parseAllowedEmails('   ').size, 0);
-  assert.equal(isEmailAllowed('user@gmail.com', ''), false);
-  assert.equal(isEmailAllowed('user@gmail.com', undefined), false);
+  // Open mode when unset, blank, or '*'
+  assert.equal(isEmailAllowed('anyone@gmail.com', ''), true);
+  assert.equal(isEmailAllowed('anyone@gmail.com', '   '), true);
+  assert.equal(isEmailAllowed('anyone@gmail.com', undefined), true);
+  assert.equal(isEmailAllowed('anyone@gmail.com', '*'), true);
+  assert.equal(isEmailAllowed('not-an-email', ''), false);
+  assert.equal(isEmailAllowed(null, ''), false);
 
+  // Restricted mode when explicit Gmail addresses are configured
   const list = ' Alice@Gmail.com , bob@gmail.com ;\ncarol@gmail.com ';
   assert.equal(isEmailAllowed('alice@gmail.com', list), true);
   assert.equal(isEmailAllowed('  BOB@GMAIL.COM ', list), true);
@@ -51,7 +57,11 @@ test('dev auth bypass is strictly disabled in production', () => {
     DEV_AUTH_BYPASS_EMAIL: 'Dev@Gmail.com',
     DEV_AUTH_BYPASS_NAME: 'Local Tester',
   });
-  assert.deepEqual(devUser, { email: 'dev@gmail.com', name: 'Local Tester' });
+  assert.deepEqual(devUser, {
+    email: 'dev@gmail.com',
+    name: 'Local Tester',
+    uid: 'dev:dev@gmail.com',
+  });
 
   const unsetDev = getDevBypassUser({ NODE_ENV: 'development' });
   assert.equal(unsetDev, null);
