@@ -58,7 +58,7 @@ Vào **Settings -> Environment Variables** (môi trường **Production**), thê
 | `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | `projectId` trong `firebaseConfig` | Bước 4.4 |
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | `appId` trong `firebaseConfig` (tùy chọn) | Bước 4.4 |
 | `AUTH_SESSION_SECRET` | Chuỗi ngẫu nhiên từ 32 ký tự | `openssl rand -base64 32` |
-| `DAILY_RECEIPT_SCAN_LIMIT` | Số lượt quét hóa đơn tối đa mỗi ngày / người (mặc định `10`, đặt `0` để không giới hạn) | Tùy chọn |
+| `DAILY_RECEIPT_SCAN_LIMIT` | Số hóa đơn khác nhau tối đa mỗi ngày / người (mặc định `5`, quét lại cùng hóa đơn chỉ tính `1` lần; đặt `0` để không giới hạn) | Tùy chọn |
 | `ALLOWED_EMAILS` | Để trống (hoặc `*`) để **mọi tài khoản Google** đều đăng nhập và quét bill được; hoặc điền danh sách Gmail ngăn cách bởi dấu phẩy nếu muốn giới hạn riêng gia đình | Tùy chọn |
 
 Sau khi lưu, vào **Deployments -> Redeploy**.
@@ -67,7 +67,7 @@ Sau khi lưu, vào **Deployments -> Redeploy**.
 
 ### Giới hạn truy cập nếu cần sau này
 
-Mặc định mọi tài khoản Google đã xác minh email đều có thể đăng nhập và quét tối đa `10` hóa đơn mỗi ngày (tự tăng/giảm qua `DAILY_RECEIPT_SCAN_LIMIT`). Nếu sau này muốn khóa riêng cho vài người, chỉ cần điền danh sách Gmail vào `ALLOWED_EMAILS` trên Vercel rồi bấm **Redeploy**.
+Mặc định mọi tài khoản Google đã xác minh email đều có thể đăng nhập và quét tối đa `5` hóa đơn khác nhau mỗi ngày (quét nhiều lần cùng một hóa đơn chỉ tính 1 lượt; có thể tự chỉnh qua `DAILY_RECEIPT_SCAN_LIMIT`). Nếu sau này muốn khóa riêng cho vài người, chỉ cần điền danh sách Gmail vào `ALLOWED_EMAILS` trên Vercel rồi bấm **Redeploy**.
 
 ## Sao lưu dữ liệu
 
