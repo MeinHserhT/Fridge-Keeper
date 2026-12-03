@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import { requireAllowedUser } from '@/lib/auth';
 import { getGeminiServerClient } from '@/lib/gemini-server';
+import { consumeDailyReceiptScanQuota } from '@/lib/rate-limit';
 import {
   getTodayIso,
   normalizeParsedReceiptDraft,
@@ -96,6 +97,26 @@ export async function POST(req: NextRequest) {
       typeof body.clientDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.clientDate)
         ? body.clientDate
         : getTodayIso();
+
+    const quota = await consumeDailyReceiptScanQuota(auth.user.uid || auth.user.email);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        {
+          error: `Daily receipt scan limit reached (${quota.limit} scans/day). Please try again tomorrow.`,
+          code: 'DAILY_LIMIT_REACHED',
+          limit: quota.limit,
+          remaining: 0,
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(quota.resetSeconds),
+            'X-RateLimit-Limit': String(quota.limit),
+            'X-RateLimit-Remaining': '0',
+          },
+        }
+      );
+    }
 
     const ai = getGeminiServerClient();
 
@@ -219,7 +240,12 @@ Follow every rule strictly:
       );
     }
 
-    return NextResponse.json({ draft: normalized.draft });
+    const headers: Record<string, string> = {};
+    if (quota.limit > 0) {
+      headers['X-RateLimit-Limit'] = String(quota.limit);
+      headers['X-RateLimit-Remaining'] = String(quota.remaining);
+    }
+    return NextResponse.json({ draft: normalized.draft }, { headers });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unexpected server error';
     console.error('[receipt/parse] scan failed:', message);

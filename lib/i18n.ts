@@ -229,6 +229,8 @@ const en = {
   'scan.errExtractFailed': 'Could not extract items from this receipt.',
   'scan.errTimeout': 'Scanning timed out after 60 seconds. Please try again or enter items manually.',
   'scan.errNetwork': 'Network error while scanning receipt. Check your connection and try again.',
+  'scan.errDailyLimit':
+    'You have reached today\'s receipt scan limit ({limit} scans/day). Please try again tomorrow.',
   'scan.errNoItems': 'Add at least one grocery item before confirming.',
   'scan.storageFridge': 'Fridge',
   'scan.storageFreezer': 'Freezer',
@@ -390,6 +392,8 @@ const en = {
     'This web address is not yet authorized in Firebase Console (Authentication -> Settings -> Authorized domains).',
   'auth.errNotConfigured':
     'Firebase sign-in is not configured yet. Add the NEXT_PUBLIC_FIREBASE_* variables in Vercel settings.',
+  'auth.errServerNotConfigured':
+    'Server session secret is missing. Add AUTH_SESSION_SECRET in Vercel settings and redeploy.',
 
   // Error boundary
   'error.title': 'Something went wrong',
@@ -603,6 +607,8 @@ const vi: Record<TranslationKey, string> = {
   'scan.errExtractFailed': 'Không trích xuất được món nào từ hóa đơn này.',
   'scan.errTimeout': 'Quá 60 giây khi đọc hóa đơn. Vui lòng thử lại hoặc nhập tay.',
   'scan.errNetwork': 'Lỗi mạng khi quét hóa đơn. Vui lòng kiểm tra kết nối rồi thử lại.',
+  'scan.errDailyLimit':
+    'Bạn đã dùng hết lượt quét hóa đơn hôm nay ({limit} lượt/ngày). Vui lòng thử lại vào ngày mai.',
   'scan.errNoItems': 'Hãy thêm ít nhất một món trước khi xác nhận.',
   'scan.storageFridge': 'Tủ lạnh',
   'scan.storageFreezer': 'Ngăn đá',
@@ -763,6 +769,8 @@ const vi: Record<TranslationKey, string> = {
     'Tên miền này chưa được thêm vào Firebase Console (Authentication -> Settings -> Authorized domains).',
   'auth.errNotConfigured':
     'Chưa cấu hình đăng nhập Firebase. Hãy điền các biến NEXT_PUBLIC_FIREBASE_* trên Vercel.',
+  'auth.errServerNotConfigured':
+    'Thiếu khóa phiên phía máy chủ. Hãy thêm biến AUTH_SESSION_SECRET trên Vercel rồi Redeploy.',
 
   // Error boundary
   'error.title': 'Đã xảy ra lỗi',

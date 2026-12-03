@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 export interface AuthenticatedUser {
   email: string;
   name: string;
+  uid?: string;
 }
 
 export interface VerifiedFirebaseUser extends AuthenticatedUser {
@@ -41,14 +42,26 @@ export function parseAllowedEmails(
   return new Set(emails);
 }
 
+/**
+ * When ALLOWED_EMAILS is unset, blank, or '*', any verified Google account is allowed.
+ * When specific Gmail addresses are listed, access is restricted to that list.
+ */
 export function isEmailAllowed(
   email: string | null | undefined,
   allowedRaw: string | undefined = process.env.ALLOWED_EMAILS
 ): boolean {
   if (!email) return false;
-  const allowed = parseAllowedEmails(allowedRaw);
+  const normalized = email.trim().toLowerCase();
+  if (!normalized.includes('@')) return false;
+
+  const trimmedRule = allowedRaw?.trim() ?? '';
+  if (!trimmedRule || trimmedRule === '*') {
+    return true;
+  }
+
+  const allowed = parseAllowedEmails(trimmedRule);
   if (allowed.size === 0) return false;
-  return allowed.has(email.trim().toLowerCase());
+  return allowed.has(normalized);
 }
 
 /**
@@ -68,6 +81,7 @@ export function getDevBypassUser(
   return {
     email,
     name: env.DEV_AUTH_BYPASS_NAME?.trim() || email.split('@')[0] || 'Dev User',
+    uid: `dev:${email}`,
   };
 }
 
@@ -338,6 +352,7 @@ export async function getAuthenticatedUser(): Promise<AuthCheckResult> {
     user: {
       email: session.email,
       name: session.name,
+      uid: session.uid,
     },
   };
 }
