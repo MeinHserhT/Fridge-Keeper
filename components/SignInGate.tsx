@@ -3,6 +3,11 @@
 import React, { useState } from 'react';
 import { AlertTriangle, ExternalLink, Loader2, LogIn, LogOut, Refrigerator } from 'lucide-react';
 import { t, type Locale } from '@/lib/i18n';
+import {
+  FirebaseAuthUiError,
+  signInWithFirebaseGoogle,
+  signOutFirebaseSession,
+} from '@/lib/firebase-client';
 
 interface SignInGateProps {
   status: 'checking' | 'unauthenticated' | 'forbidden';
@@ -10,53 +15,29 @@ interface SignInGateProps {
   onChangeLocale: (locale: Locale) => void;
   deniedEmail?: string | null;
   authErrorCode?: string | null;
+  onSignedIn?: (user: { email: string; name: string }) => void;
+  onForbidden?: (email: string | null) => void;
   onSignOut?: () => Promise<void>;
 }
 
-/**
- * Posts directly to NextAuth's server routes using a fetched CSRF token
- * so no next-auth client library is downloaded to the browser.
- */
-async function submitAuthPost(
-  actionPath: string,
-  callbackUrl: string,
-  locale: Locale
-): Promise<void> {
-  const res = await fetch('/api/auth/csrf', { cache: 'no-store' });
-  if (!res.ok) {
-    throw new Error(t(locale, 'auth.errStartSignIn'));
+function mapFirebaseError(err: unknown, locale: Locale): string {
+  if (err instanceof FirebaseAuthUiError) {
+    if (err.code === 'auth/popup-blocked') {
+      return t(locale, 'auth.errPopupBlocked');
+    }
+    if (err.code === 'auth/unauthorized-domain') {
+      return t(locale, 'auth.errUnauthorizedDomain');
+    }
+    if (err.code === 'FIREBASE_CONFIG_MISSING' || err.code === 'AUTH_CONFIG_MISSING') {
+      return t(locale, 'auth.errNotConfigured');
+    }
+    return t(locale, 'auth.errorGeneric', { code: err.code });
   }
-  const data = (await res.json()) as { csrfToken?: string };
-  if (!data.csrfToken) {
-    throw new Error(t(locale, 'auth.errMissingToken'));
-  }
-
-  const form = document.createElement('form');
-  form.method = 'POST';
-  form.action = actionPath;
-
-  const csrfInput = document.createElement('input');
-  csrfInput.type = 'hidden';
-  csrfInput.name = 'csrfToken';
-  csrfInput.value = data.csrfToken;
-  form.appendChild(csrfInput);
-
-  const cbInput = document.createElement('input');
-  cbInput.type = 'hidden';
-  cbInput.name = 'callbackUrl';
-  cbInput.value = callbackUrl;
-  form.appendChild(cbInput);
-
-  document.body.appendChild(form);
-  form.submit();
+  return t(locale, 'auth.errStartSignIn');
 }
 
-export async function triggerGoogleSignIn(locale: Locale = 'en'): Promise<void> {
-  await submitAuthPost('/api/auth/signin/google', '/', locale);
-}
-
-export async function triggerSignOut(locale: Locale = 'en'): Promise<void> {
-  await submitAuthPost('/api/auth/signout', '/', locale);
+export async function triggerSignOut(): Promise<void> {
+  await signOutFirebaseSession();
 }
 
 export default function SignInGate({
@@ -65,6 +46,8 @@ export default function SignInGate({
   onChangeLocale,
   deniedEmail,
   authErrorCode,
+  onSignedIn,
+  onForbidden,
   onSignOut,
 }: SignInGateProps) {
   const [submitting, setSubmitting] = useState(false);
@@ -74,9 +57,26 @@ export default function SignInGate({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      await triggerGoogleSignIn(locale);
+      const result = await signInWithFirebaseGoogle();
+      if (result.status === 'authenticated' && result.user) {
+        if (onSignedIn) {
+          onSignedIn(result.user);
+        } else {
+          window.location.reload();
+        }
+        return;
+      }
+      if (result.status === 'forbidden') {
+        if (onForbidden) {
+          onForbidden(result.email ?? null);
+        }
+        setSubmitting(false);
+        return;
+      }
+      // User closed the popup before completing sign-in
+      setSubmitting(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(locale, 'auth.errStartSignIn'));
+      setErrorMsg(mapFirebaseError(err, locale));
       setSubmitting(false);
     }
   };
@@ -88,10 +88,11 @@ export default function SignInGate({
       if (onSignOut) {
         await onSignOut();
       } else {
-        await triggerSignOut(locale);
+        await triggerSignOut();
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(locale, 'auth.errSignOut'));
+      setSubmitting(false);
+    } catch {
+      setErrorMsg(t(locale, 'auth.errSignOut'));
       setSubmitting(false);
     }
   };

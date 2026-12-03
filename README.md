@@ -15,7 +15,7 @@ bun test           # Chạy unit test
 bun run build      # Build bản production
 ```
 
-## Hướng dẫn tự cài đặt và triển khai (Vercel)
+## Hướng dẫn tự cài đặt và triển khai (Vercel + Firebase Auth)
 
 Các bước dưới đây dành cho chủ sở hữu dự án khi triển khai trên Vercel:
 
@@ -28,27 +28,23 @@ Các bước dưới đây dành cho chủ sở hữu dự án khi triển khai 
 
 1. Đăng nhập `vercel.com` bằng tài khoản GitHub, chọn gói **Hobby** (miễn phí, dùng cho mục đích cá nhân, phi thương mại).
 2. Chọn **Add New -> Project**, chọn repo `MeinHserhT/Fridge-Keeper` và bấm **Deploy**.
-3. Ghi lại địa chỉ trang dạng `https://<ten-ban-chon>.vercel.app` (gọi tắt là `DIA_CHI`).
+3. Ghi lại địa chỉ trang dạng `https://<ten-ban-chon>.vercel.app` (gọi tắt là `DIA_CHI`, tên miền là `<ten-ban-chon>.vercel.app`).
 4. Trong **Settings -> Environment Variables**, bật **Automatically expose System Environment Variables**.
 5. Trong **Team Settings**, tắt tùy chọn cho phép Vercel dùng nội dung gói miễn phí để huấn luyện AI.
 6. (Tùy chọn) Trong **Settings -> Functions**, chọn vùng gần Malaysia (Singapore) nếu gói miễn phí cho phép.
 
-### Bước 3. Thêm kho Upstash Redis (dành cho tủ chung)
+### Bước 3. Thêm kho Upstash Redis (dành cho tủ chung ở Phần 4)
 
 1. Trong dự án Vercel, mở tab **Storage -> Create Database -> Upstash for Redis**, chọn gói miễn phí và vùng gần Malaysia.
 2. Gắn cơ sở dữ liệu với dự án ở môi trường **Production** (Vercel sẽ tự tạo biến kết nối như `KV_REST_API_URL` và `KV_REST_API_TOKEN`).
 3. Vào **Deployments** và bấm **Redeploy**.
 
-### Bước 4. Tạo Google OAuth Client (dành cho đăng nhập gia đình)
+### Bước 4. Bật đăng nhập Google trên Firebase Console
 
-1. Mở `console.cloud.google.com` bằng tài khoản Google của bạn và tạo một dự án mới.
-2. Vào **Google Auth Platform -> Branding**, nhập tên ứng dụng (ví dụ `FridgeKeeper`) và email hỗ trợ.
-3. Ở mục **Audience**, chọn **External** (không chọn loại chỉ cho một tài khoản cá nhân vì không đổi lại được).
-4. Ở mục **Data access**, chỉ giữ tên, email và hồ sơ cơ bản.
-5. Ở mục **Clients**, tạo client loại **Web application**. Tại **Authorized redirect URIs**, điền chính xác:
-   `DIA_CHI/api/auth/callback/google` (bắt đầu bằng `https://`, không có dấu `/` ở cuối).
-6. Sao chép **Client ID** và **Client secret**.
-7. Sau khi thử đăng nhập thành công, bấm **Publish app** để chuyển sang trạng thái **In production**.
+1. Mở `console.firebase.google.com` và chọn dự án Firebase của bạn.
+2. Vào **Authentication -> Sign-in method -> Google**, bật công tắc **Enable**, chọn email hỗ trợ rồi bấm **Save**.
+3. Vào **Authentication -> Settings -> Authorized domains**, bấm **Add domain** và thêm tên miền Vercel của bạn (ví dụ `<ten-ban-chon>.vercel.app`, không có `https://`).
+4. Vào **Project Settings -> Your apps (Web)** để lấy `apiKey`, `authDomain`, `projectId`, `appId`.
 
 ### Bước 5. Điền biến môi trường trên Vercel (Production)
 
@@ -57,10 +53,11 @@ Vào **Settings -> Environment Variables** (môi trường **Production**), thê
 | Tên biến | Giá trị | Nguồn |
 |---|---|---|
 | `GEMINI_API_KEY` | Khóa Gemini | Bước 1 |
-| `GOOGLE_CLIENT_ID` | Client ID | Bước 4.6 |
-| `GOOGLE_CLIENT_SECRET` | Client secret | Bước 4.6 |
-| `NEXTAUTH_SECRET` | Chuỗi ngẫu nhiên từ 32 ký tự | `openssl rand -base64 32` |
-| `NEXTAUTH_URL` | `DIA_CHI` | Bước 2.3 |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | `apiKey` trong `firebaseConfig` | Bước 4.4 |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | `authDomain` trong `firebaseConfig` | Bước 4.4 |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | `projectId` trong `firebaseConfig` | Bước 4.4 |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | `appId` trong `firebaseConfig` (tùy chọn) | Bước 4.4 |
+| `AUTH_SESSION_SECRET` | Chuỗi ngẫu nhiên từ 32 ký tự | `openssl rand -base64 32` |
 | `ALLOWED_EMAILS` | Danh sách Gmail được phép, ngăn cách bởi dấu phẩy | Chủ tủ chọn |
 
 Sau khi lưu, vào **Deployments -> Redeploy**.
