@@ -319,7 +319,7 @@ export default function ReceiptScannerModal({
       }
 
       if (data?.code === 'DAILY_LIMIT_REACHED') {
-        setScanError(t(locale, 'scan.errDailyLimit', { limit: data.limit ?? 10 }));
+        setScanError(t(locale, 'scan.errDailyLimit', { limit: data.limit ?? 5 }));
         return;
       }
 

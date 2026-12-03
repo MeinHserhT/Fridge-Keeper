@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import { requireAllowedUser } from '@/lib/auth';
 import { getGeminiServerClient } from '@/lib/gemini-server';
-import { consumeDailyReceiptScanQuota } from '@/lib/rate-limit';
+import {
+  checkDailyReceiptScanQuota,
+  getCachedReceiptDraft,
+  hashReceiptImage,
+  recordParsedReceiptScan,
+} from '@/lib/rate-limit';
 import {
   getTodayIso,
   normalizeParsedReceiptDraft,
@@ -98,7 +103,25 @@ export async function POST(req: NextRequest) {
         ? body.clientDate
         : getTodayIso();
 
-    const quota = await consumeDailyReceiptScanQuota(auth.user.uid || auth.user.email);
+    const userKey = auth.user.uid || auth.user.email;
+    const imageHash = hashReceiptImage(rawBase64);
+
+    // Identical image re-scan returns cached draft without using quota or calling Gemini
+    const cachedDraft = await getCachedReceiptDraft(userKey, imageHash);
+    if (cachedDraft) {
+      const quota = await checkDailyReceiptScanQuota(userKey);
+      const headers: Record<string, string> = {
+        'X-Receipt-Cache': 'HIT',
+        'X-Receipt-Deduplicated': 'true',
+      };
+      if (quota.limit > 0) {
+        headers['X-RateLimit-Limit'] = String(quota.limit);
+        headers['X-RateLimit-Remaining'] = String(quota.remaining);
+      }
+      return NextResponse.json({ draft: cachedDraft }, { headers });
+    }
+
+    const quota = await checkDailyReceiptScanQuota(userKey);
     if (!quota.allowed) {
       return NextResponse.json(
         {
@@ -240,10 +263,14 @@ Follow every rule strictly:
       );
     }
 
-    const headers: Record<string, string> = {};
-    if (quota.limit > 0) {
-      headers['X-RateLimit-Limit'] = String(quota.limit);
-      headers['X-RateLimit-Remaining'] = String(quota.remaining);
+    const recorded = await recordParsedReceiptScan(userKey, imageHash, normalized.draft);
+    const headers: Record<string, string> = {
+      'X-Receipt-Cache': 'MISS',
+      'X-Receipt-Deduplicated': recorded.deduplicated ? 'true' : 'false',
+    };
+    if (recorded.limit > 0) {
+      headers['X-RateLimit-Limit'] = String(recorded.limit);
+      headers['X-RateLimit-Remaining'] = String(recorded.remaining);
     }
     return NextResponse.json({ draft: normalized.draft }, { headers });
   } catch (err: unknown) {

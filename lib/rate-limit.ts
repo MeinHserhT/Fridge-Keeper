@@ -1,13 +1,28 @@
-export const DEFAULT_DAILY_SCAN_LIMIT = 10;
+import crypto from 'node:crypto';
+import type { ParsedReceiptDraft } from './types';
 
-export interface ScanQuotaResult {
+export const DEFAULT_DAILY_SCAN_LIMIT = 5;
+
+export interface ScanQuotaStatus {
   allowed: boolean;
   limit: number;
+  used: number;
   remaining: number;
   resetSeconds: number;
 }
 
-const inMemoryDailyCounts = new Map<string, number>();
+export interface RecordedScanResult extends ScanQuotaStatus {
+  deduplicated: boolean;
+}
+
+interface CachedDraftEntry {
+  dateKey: string;
+  draft: ParsedReceiptDraft;
+}
+
+const inMemoryReceiptSets = new Map<string, Set<string>>();
+const inMemoryDraftCache = new Map<string, CachedDraftEntry>();
+const MAX_IN_MEMORY_DRAFTS = 200;
 
 export function parseDailyScanLimit(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === '') {
@@ -37,6 +52,41 @@ export function secondsUntilNextUtcDay(nowMs: number = Date.now()): number {
   return Math.max(60, Math.ceil((nextMidnightMs - nowMs) / 1000));
 }
 
+export function hashReceiptImage(rawBase64: string): string {
+  return crypto.createHash('sha256').update(rawBase64).digest('hex');
+}
+
+function normalizeKeyPart(value: string): string {
+  return value.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Builds a deterministic fingerprint for a parsed receipt so scanning the same bill
+ * multiple times (even from a slightly different photo) only counts as 1 daily scan.
+ */
+export function buildReceiptFingerprint(draft: ParsedReceiptDraft): string {
+  const store = normalizeKeyPart(draft.storeName || '');
+  const date = (draft.purchaseDate || '').trim();
+  const currency = (draft.currency || 'MYR').trim().toUpperCase();
+  const total = Number.isFinite(draft.receiptTotal) ? draft.receiptTotal : 0;
+
+  let canonical: string;
+  if (store && total > 0) {
+    canonical = `receipt|${store}|${date}|${currency}|${total.toFixed(2)}`;
+  } else {
+    const itemSig = draft.items
+      .map(
+        (item) =>
+          `${normalizeKeyPart(item.originalName || item.englishName)}:${item.quantity}:${item.unit}:${item.lineTotal.toFixed(2)}`
+      )
+      .sort()
+      .join(';');
+    canonical = `items|${store}|${date}|${currency}|${total.toFixed(2)}|${itemSig}`;
+  }
+
+  return crypto.createHash('sha256').update(canonical).digest('hex');
+}
+
 function getUpstashRestConfig(
   env: Record<string, string | undefined>
 ): { url: string; token: string } | null {
@@ -48,12 +98,11 @@ function getUpstashRestConfig(
   return { url: url.replace(/\/+$/, ''), token };
 }
 
-async function incrementUpstashCounter(
+async function runUpstashPipeline(
   config: { url: string; token: string },
-  key: string,
-  ttlSeconds: number,
+  commands: Array<Array<string | number>>,
   fetchFn: typeof fetch
-): Promise<number | null> {
+): Promise<Array<{ result?: unknown }> | null> {
   try {
     const res = await fetchFn(`${config.url}/pipeline`, {
       method: 'POST',
@@ -62,39 +111,81 @@ async function incrementUpstashCounter(
         'Content-Type': 'application/json',
       },
       cache: 'no-store',
-      body: JSON.stringify([
-        ['INCR', key],
-        ['EXPIRE', key, ttlSeconds],
-      ]),
+      body: JSON.stringify(commands),
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as Array<{ result?: unknown }>;
-    const count = Number(data?.[0]?.result);
-    return Number.isFinite(count) ? count : null;
+    return (await res.json()) as Array<{ result?: unknown }>;
   } catch {
     return null;
   }
 }
 
-function incrementInMemoryCounter(key: string, dateKey: string): number {
-  if (inMemoryDailyCounts.size > 2000) {
-    const prefix = `fk:scan:${dateKey}:`;
-    for (const existingKey of inMemoryDailyCounts.keys()) {
-      if (!existingKey.startsWith(prefix)) {
-        inMemoryDailyCounts.delete(existingKey);
+function makeSetKey(dateKey: string, userKey: string): string {
+  const normalizedUser = userKey.trim().toLowerCase() || 'anonymous';
+  return `fk:scan:fps:${dateKey}:${normalizedUser}`;
+}
+
+function makeImageCacheKey(dateKey: string, userKey: string, imageHash: string): string {
+  const normalizedUser = userKey.trim().toLowerCase() || 'anonymous';
+  return `fk:scan:img:${dateKey}:${normalizedUser}:${imageHash}`;
+}
+
+function pruneInMemoryCaches(dateKey: string): void {
+  if (inMemoryReceiptSets.size > 2000) {
+    const prefix = `fk:scan:fps:${dateKey}:`;
+    for (const key of inMemoryReceiptSets.keys()) {
+      if (!key.startsWith(prefix)) {
+        inMemoryReceiptSets.delete(key);
       }
     }
   }
-  const next = (inMemoryDailyCounts.get(key) ?? 0) + 1;
-  inMemoryDailyCounts.set(key, next);
-  return next;
+  if (inMemoryDraftCache.size > MAX_IN_MEMORY_DRAFTS) {
+    for (const [key, entry] of inMemoryDraftCache.entries()) {
+      if (entry.dateKey !== dateKey || inMemoryDraftCache.size > MAX_IN_MEMORY_DRAFTS) {
+        inMemoryDraftCache.delete(key);
+      }
+    }
+  }
+}
+
+export async function getCachedReceiptDraft(
+  userKey: string,
+  imageHash: string,
+  opts?: {
+    nowMs?: number;
+    env?: Record<string, string | undefined>;
+    fetchFn?: typeof fetch;
+  }
+): Promise<ParsedReceiptDraft | null> {
+  const env = opts?.env ?? process.env;
+  const nowMs = opts?.nowMs ?? Date.now();
+  const dateKey = getUtcDateKey(nowMs);
+  const cacheKey = makeImageCacheKey(dateKey, userKey, imageHash);
+
+  const upstash = getUpstashRestConfig(env);
+  if (upstash) {
+    const res = await runUpstashPipeline(upstash, [['GET', cacheKey]], opts?.fetchFn ?? fetch);
+    const raw = res?.[0]?.result;
+    if (typeof raw === 'string' && raw) {
+      try {
+        return JSON.parse(raw) as ParsedReceiptDraft;
+      } catch {
+        // Ignore malformed cache entry
+      }
+    }
+  }
+
+  const local = inMemoryDraftCache.get(cacheKey);
+  if (local && local.dateKey === dateKey) {
+    return local.draft;
+  }
+  return null;
 }
 
 /**
- * Consumes one daily receipt scan slot for a signed-in user.
- * Uses Upstash Redis REST when configured, otherwise falls back to an in-memory per-instance counter.
+ * Checks how many unique receipts a user has scanned today without consuming a slot yet.
  */
-export async function consumeDailyReceiptScanQuota(
+export async function checkDailyReceiptScanQuota(
   userKey: string,
   opts?: {
     nowMs?: number;
@@ -102,41 +193,131 @@ export async function consumeDailyReceiptScanQuota(
     env?: Record<string, string | undefined>;
     fetchFn?: typeof fetch;
   }
-): Promise<ScanQuotaResult> {
+): Promise<ScanQuotaStatus> {
   const env = opts?.env ?? process.env;
   const limit = opts?.limit ?? parseDailyScanLimit(env.DAILY_RECEIPT_SCAN_LIMIT);
-  if (limit === 0) {
-    return { allowed: true, limit: 0, remaining: 0, resetSeconds: 0 };
-  }
-
   const nowMs = opts?.nowMs ?? Date.now();
   const dateKey = getUtcDateKey(nowMs);
   const resetSeconds = secondsUntilNextUtcDay(nowMs);
-  const normalizedUser = userKey.trim().toLowerCase() || 'anonymous';
-  const counterKey = `fk:scan:${dateKey}:${normalizedUser}`;
 
-  let count: number | null = null;
+  if (limit === 0) {
+    return { allowed: true, limit: 0, used: 0, remaining: 0, resetSeconds: 0 };
+  }
+
+  const setKey = makeSetKey(dateKey, userKey);
+  let used: number | null = null;
+
   const upstash = getUpstashRestConfig(env);
   if (upstash) {
-    count = await incrementUpstashCounter(
-      upstash,
-      counterKey,
-      resetSeconds + 60,
-      opts?.fetchFn ?? fetch
-    );
+    const res = await runUpstashPipeline(upstash, [['SCARD', setKey]], opts?.fetchFn ?? fetch);
+    const parsed = Number(res?.[0]?.result);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      used = parsed;
+    }
   }
-  if (count === null) {
-    count = incrementInMemoryCounter(counterKey, dateKey);
+
+  if (used === null) {
+    used = inMemoryReceiptSets.get(setKey)?.size ?? 0;
   }
 
   return {
-    allowed: count <= limit,
+    allowed: used < limit,
     limit,
-    remaining: Math.max(0, limit - count),
+    used,
+    remaining: Math.max(0, limit - used),
     resetSeconds,
   };
 }
 
+/**
+ * Records a successfully parsed receipt in the user's daily unique-receipt set and caches
+ * the parsed draft under the image hash. Re-scanning the same receipt is idempotent
+ * (deduplicated: true) and does not consume an additional daily scan slot.
+ */
+export async function recordParsedReceiptScan(
+  userKey: string,
+  imageHash: string,
+  draft: ParsedReceiptDraft,
+  opts?: {
+    nowMs?: number;
+    limit?: number;
+    env?: Record<string, string | undefined>;
+    fetchFn?: typeof fetch;
+  }
+): Promise<RecordedScanResult> {
+  const env = opts?.env ?? process.env;
+  const limit = opts?.limit ?? parseDailyScanLimit(env.DAILY_RECEIPT_SCAN_LIMIT);
+  const nowMs = opts?.nowMs ?? Date.now();
+  const dateKey = getUtcDateKey(nowMs);
+  const resetSeconds = secondsUntilNextUtcDay(nowMs);
+  const ttlSeconds = resetSeconds + 60;
+
+  const setKey = makeSetKey(dateKey, userKey);
+  const cacheKey = makeImageCacheKey(dateKey, userKey, imageHash);
+  const fingerprint = buildReceiptFingerprint(draft);
+
+  pruneInMemoryCaches(dateKey);
+  inMemoryDraftCache.set(cacheKey, { dateKey, draft });
+
+  let added: number | null = null;
+  let used: number | null = null;
+
+  const upstash = getUpstashRestConfig(env);
+  if (upstash) {
+    const res = await runUpstashPipeline(
+      upstash,
+      [
+        ['SADD', setKey, fingerprint],
+        ['EXPIRE', setKey, ttlSeconds],
+        ['SCARD', setKey],
+        ['SET', cacheKey, JSON.stringify(draft), 'EX', ttlSeconds],
+      ],
+      opts?.fetchFn ?? fetch
+    );
+    const saddRes = Number(res?.[0]?.result);
+    const scardRes = Number(res?.[2]?.result);
+    if (Number.isFinite(saddRes) && Number.isFinite(scardRes)) {
+      added = saddRes;
+      used = scardRes;
+    }
+  }
+
+  // Always keep local set in sync as fallback
+  let localSet = inMemoryReceiptSets.get(setKey);
+  if (!localSet) {
+    localSet = new Set<string>();
+    inMemoryReceiptSets.set(setKey, localSet);
+  }
+  const existedLocally = localSet.has(fingerprint);
+  localSet.add(fingerprint);
+
+  if (added === null || used === null) {
+    added = existedLocally ? 0 : 1;
+    used = localSet.size;
+  }
+
+  if (limit === 0) {
+    return {
+      allowed: true,
+      limit: 0,
+      used,
+      remaining: 0,
+      resetSeconds: 0,
+      deduplicated: added === 0,
+    };
+  }
+
+  return {
+    allowed: used <= limit,
+    limit,
+    used,
+    remaining: Math.max(0, limit - used),
+    resetSeconds,
+    deduplicated: added === 0,
+  };
+}
+
 export function resetInMemoryQuotaForTests(): void {
-  inMemoryDailyCounts.clear();
+  inMemoryReceiptSets.clear();
+  inMemoryDraftCache.clear();
 }
