@@ -6,6 +6,7 @@ import {
   checkDailyReceiptScanQuota,
   DEFAULT_DAILY_SCAN_LIMIT,
   getCachedReceiptDraft,
+  getReceiptScanQuotaStatus,
   hashReceiptImage,
   parseDailyScanLimit,
   recordParsedReceiptScan,
@@ -167,4 +168,74 @@ test('Upstash REST pipeline uses SCARD and SADD for globally deduplicated counti
   assert.equal(rec.used, 2);
   assert.equal(rec.remaining, 3);
   assert.equal(commandsSent.length, 2);
+});
+
+test('getReceiptScanQuotaStatus reads quota without consuming slots and returns next UTC midnight', async () => {
+  resetInMemoryQuotaForTests();
+  const day1 = Date.UTC(2026, 11, 2, 15, 30, 0);
+
+  const before1 = await getReceiptScanQuotaStatus('uid-quota-read', { nowMs: day1, env: {} });
+  const before2 = await getReceiptScanQuotaStatus('uid-quota-read', { nowMs: day1, env: {} });
+  assert.deepEqual(before1, {
+    limit: DEFAULT_DAILY_SCAN_LIMIT,
+    used: 0,
+    remaining: DEFAULT_DAILY_SCAN_LIMIT,
+    resetAtUtc: '2026-12-03T00:00:00.000Z',
+  });
+  // Calling repeatedly does not consume quota
+  assert.deepEqual(before2, before1);
+
+  await recordParsedReceiptScan(
+    'uid-quota-read',
+    hashReceiptImage('bill-a'),
+    makeDraft({ storeName: 'AEON', receiptTotal: 28.4 }),
+    { nowMs: day1, env: {} }
+  );
+
+  const after = await getReceiptScanQuotaStatus('uid-quota-read', { nowMs: day1, env: {} });
+  assert.deepEqual(after, {
+    limit: 5,
+    used: 1,
+    remaining: 4,
+    resetAtUtc: '2026-12-03T00:00:00.000Z',
+  });
+
+  // Unlimited mode (DAILY_RECEIPT_SCAN_LIMIT=0)
+  const unlimited = await getReceiptScanQuotaStatus('uid-quota-read', {
+    nowMs: day1,
+    env: { DAILY_RECEIPT_SCAN_LIMIT: '0' },
+  });
+  assert.deepEqual(unlimited, {
+    limit: 0,
+    used: 0,
+    remaining: 0,
+    resetAtUtc: '2026-12-03T00:00:00.000Z',
+  });
+});
+
+test('getReceiptScanQuotaStatus reads Upstash REST SCARD without writing', async () => {
+  resetInMemoryQuotaForTests();
+  const commandsSent: unknown[] = [];
+  const mockFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '[]')) as Array<Array<unknown>>;
+    commandsSent.push(body);
+    return new Response(JSON.stringify([{ result: 3 }]), { status: 200 });
+  }) as typeof fetch;
+
+  const info = await getReceiptScanQuotaStatus('uid-upstash-read', {
+    nowMs: Date.UTC(2026, 11, 2, 23, 59, 0),
+    env: {
+      UPSTASH_REDIS_REST_URL: 'https://quota.upstash.io/',
+      UPSTASH_REDIS_REST_TOKEN: 'quota-token',
+    },
+    fetchFn: mockFetch,
+  });
+
+  assert.deepEqual(info, {
+    limit: 5,
+    used: 3,
+    remaining: 2,
+    resetAtUtc: '2026-12-03T00:00:00.000Z',
+  });
+  assert.deepEqual(commandsSent, [[['SCARD', 'fk:scan:fps:2026-12-02:uid-upstash-read']]]);
 });

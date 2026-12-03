@@ -56,9 +56,22 @@ interface CropBounds {
   right: number;
 }
 
+type DailyScanQuotaState =
+  | { status: 'loading' }
+  | { status: 'ready'; limit: number; remaining: number }
+  | { status: 'unavailable' };
+
 const DEFAULT_CROP: CropBounds = { top: 0, bottom: 0, left: 0, right: 0 };
 const MAX_UPLOAD_BASE64_LENGTH = 5_000_000; // ~3.75 MB decoded, safely below 4 MB server cap
 const SCAN_TIMEOUT_MS = 60_000;
+
+function parseNonNegativeIntHeader(value: string | null): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
 
 function createBlankLine(id: string): ParsedReceiptLine {
   return {
@@ -168,6 +181,7 @@ export default function ReceiptScannerModal({
   const [isRotating, setIsRotating] = useState<boolean>(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [duplicateMatch, setDuplicateMatch] = useState<ReceiptRecord | null>(null);
+  const [quotaState, setQuotaState] = useState<DailyScanQuotaState>({ status: 'loading' });
 
   const [draft, setDraft] = useState<ParsedReceiptDraft>(() => ({
     storeName: '',
@@ -181,9 +195,66 @@ export default function ReceiptScannerModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const onAuthRequiredRef = useRef(onAuthRequired);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
+    onAuthRequiredRef.current = onAuthRequired;
+    onCloseRef.current = onClose;
+  }, [onAuthRequired, onClose]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    fetch('/api/receipt/parse', {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!active) return;
+        if (res.status === 401 || res.status === 403) {
+          onAuthRequiredRef.current?.(res.status);
+          onCloseRef.current();
+          return;
+        }
+        if (!res.ok) {
+          setQuotaState({ status: 'unavailable' });
+          return;
+        }
+        const data = (await res.json().catch(() => null)) as {
+          limit?: unknown;
+          remaining?: unknown;
+        } | null;
+        if (!active) return;
+        if (
+          data &&
+          typeof data.limit === 'number' &&
+          Number.isInteger(data.limit) &&
+          data.limit > 0 &&
+          typeof data.remaining === 'number' &&
+          Number.isInteger(data.remaining) &&
+          data.remaining >= 0
+        ) {
+          setQuotaState({
+            status: 'ready',
+            limit: data.limit,
+            remaining: Math.min(data.limit, data.remaining),
+          });
+        } else {
+          setQuotaState({ status: 'unavailable' });
+        }
+      })
+      .catch(() => {
+        if (active && !controller.signal.aborted) {
+          setQuotaState({ status: 'unavailable' });
+        }
+      });
+
     return () => {
+      active = false;
+      controller.abort();
       abortRef.current?.abort();
     };
   }, []);
@@ -298,6 +369,16 @@ export default function ReceiptScannerModal({
         return;
       }
 
+      const headerLimit = parseNonNegativeIntHeader(res.headers.get('X-RateLimit-Limit'));
+      const headerRemaining = parseNonNegativeIntHeader(res.headers.get('X-RateLimit-Remaining'));
+      if (headerLimit !== null && headerLimit > 0 && headerRemaining !== null) {
+        setQuotaState({
+          status: 'ready',
+          limit: headerLimit,
+          remaining: Math.min(headerLimit, headerRemaining),
+        });
+      }
+
       let data: {
         draft?: ParsedReceiptDraft;
         error?: string;
@@ -319,6 +400,13 @@ export default function ReceiptScannerModal({
       }
 
       if (data?.code === 'DAILY_LIMIT_REACHED') {
+        if (headerLimit === null && typeof data.limit === 'number' && data.limit > 0) {
+          setQuotaState({
+            status: 'ready',
+            limit: data.limit,
+            remaining: 0,
+          });
+        }
         setScanError(t(locale, 'scan.errDailyLimit', { limit: data.limit ?? 5 }));
         return;
       }
@@ -615,6 +703,43 @@ export default function ReceiptScannerModal({
                   }}
                 />
               </div>
+
+              {quotaState.status === 'loading' && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-xs font-medium text-slate-600 px-1"
+                >
+                  {t(locale, 'scan.quotaLoading')}
+                </p>
+              )}
+
+              {quotaState.status === 'ready' && quotaState.remaining > 0 && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-xs font-medium text-slate-700 tabular-nums px-1"
+                >
+                  {t(locale, 'scan.quotaRemaining', {
+                    remaining: quotaState.remaining,
+                    limit: quotaState.limit,
+                  })}
+                </p>
+              )}
+
+              {quotaState.status === 'ready' && quotaState.remaining === 0 && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-medium text-amber-950 tabular-nums"
+                >
+                  <AlertTriangle
+                    className="w-4 h-4 text-amber-800 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>{t(locale, 'scan.quotaLimitReached', { limit: quotaState.limit })}</span>
+                </div>
+              )}
 
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5">
                 <p className="font-semibold text-slate-800">

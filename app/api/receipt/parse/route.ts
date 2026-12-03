@@ -5,6 +5,7 @@ import { getGeminiServerClient } from '@/lib/gemini-server';
 import {
   checkDailyReceiptScanQuota,
   getCachedReceiptDraft,
+  getReceiptScanQuotaStatus,
   hashReceiptImage,
   recordParsedReceiptScan,
 } from '@/lib/rate-limit';
@@ -14,6 +15,8 @@ import {
   VALID_CATEGORIES,
   VALID_ICON_KEYS,
 } from '@/lib/inventory-logic';
+
+export const dynamic = 'force-dynamic';
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -27,6 +30,26 @@ const ALLOWED_MIME_TYPES = new Set([
 // Stay under Vercel's 4.5 MB default request body limit (S2)
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 const MAX_BASE64_LENGTH = 5_200_000;
+
+export async function GET() {
+  const auth = await requireAllowedUser();
+  if (!auth.ok) {
+    auth.response.headers.set('Cache-Control', 'no-store');
+    return auth.response;
+  }
+
+  const userKey = auth.user.uid || auth.user.email;
+  const quota = await getReceiptScanQuotaStatus(userKey);
+  const headers: Record<string, string> = {
+    'Cache-Control': 'no-store',
+  };
+  if (quota.limit > 0) {
+    headers['X-RateLimit-Limit'] = String(quota.limit);
+    headers['X-RateLimit-Remaining'] = String(quota.remaining);
+  }
+
+  return NextResponse.json(quota, { status: 200, headers });
+}
 
 export async function POST(req: NextRequest) {
   const auth = await requireAllowedUser();

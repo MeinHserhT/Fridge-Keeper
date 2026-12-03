@@ -17,4 +17,15 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
-      - run: bun run build
+      - name: Build (with transient retry)
+        run: |
+          for attempt in 1 2 3; do
+            if bun run build; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed on attempt $attempt/3; retrying in 5s..."
+              sleep 5
+            fi
+          done
+          exit 1

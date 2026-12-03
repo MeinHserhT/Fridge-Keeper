@@ -235,6 +235,10 @@ const en = {
   'scan.storageFridge': 'Fridge',
   'scan.storageFreezer': 'Freezer',
   'scan.storageCabinet': 'Cabinet',
+  'scan.quotaLoading': 'Checking daily scan quota...',
+  'scan.quotaRemaining': '{remaining}/{limit} receipt scans left today',
+  'scan.quotaLimitReached':
+    'Daily scan limit reached (0/{limit} left today). You can still enter items manually.',
 
   // SettingsModal
   'settings.title': 'Kitchen Settings & Data',
@@ -639,6 +643,10 @@ const vi: Record<TranslationKey, string> = {
   'scan.storageFridge': 'Tủ lạnh',
   'scan.storageFreezer': 'Ngăn đá',
   'scan.storageCabinet': 'Tủ khô',
+  'scan.quotaLoading': 'Đang kiểm tra lượt quét hôm nay...',
+  'scan.quotaRemaining': 'Còn {remaining}/{limit} lượt quét hôm nay',
+  'scan.quotaLimitReached':
+    'Đã hết lượt quét hôm nay (còn 0/{limit}). Bạn vẫn có thể nhập tay danh sách món.',
 
   // SettingsModal
   'settings.title': 'Cài đặt & Dữ liệu tủ bếp',
