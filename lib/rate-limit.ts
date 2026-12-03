@@ -11,6 +11,13 @@ export interface ScanQuotaStatus {
   resetSeconds: number;
 }
 
+export interface ReceiptScanQuotaInfo {
+  limit: number;
+  used: number;
+  remaining: number;
+  resetAtUtc: string;
+}
+
 export interface RecordedScanResult extends ScanQuotaStatus {
   deduplicated: boolean;
 }
@@ -50,6 +57,19 @@ export function secondsUntilNextUtcDay(nowMs: number = Date.now()): number {
     0
   );
   return Math.max(60, Math.ceil((nextMidnightMs - nowMs) / 1000));
+}
+
+export function getNextUtcMidnightIso(nowMs: number = Date.now()): string {
+  const now = new Date(nowMs);
+  const nextMidnightMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+    0,
+    0,
+    0
+  );
+  return new Date(nextMidnightMs).toISOString();
 }
 
 export function hashReceiptImage(rawBase64: string): string {
@@ -226,6 +246,29 @@ export async function checkDailyReceiptScanQuota(
     used,
     remaining: Math.max(0, limit - used),
     resetSeconds,
+  };
+}
+
+/**
+ * Read-only snapshot of a user's daily receipt scan quota and next UTC midnight reset time.
+ * Never consumes a scan slot.
+ */
+export async function getReceiptScanQuotaStatus(
+  uid: string,
+  opts?: {
+    nowMs?: number;
+    limit?: number;
+    env?: Record<string, string | undefined>;
+    fetchFn?: typeof fetch;
+  }
+): Promise<ReceiptScanQuotaInfo> {
+  const nowMs = opts?.nowMs ?? Date.now();
+  const status = await checkDailyReceiptScanQuota(uid, { ...opts, nowMs });
+  return {
+    limit: status.limit,
+    used: status.used,
+    remaining: status.remaining,
+    resetAtUtc: getNextUtcMidnightIso(nowMs),
   };
 }
 
