@@ -1,0 +1,337 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import type {
+  FoodCategory,
+  FoodIconKey,
+  GroceryUnit,
+  StorageLocation,
+} from '@/lib/types';
+import {
+  classifyItemHeuristic,
+  DEFAULT_CATEGORY_VISUALS,
+  DEFAULT_SHELF_LIFE_DAYS,
+  roundMoney,
+  roundQty,
+  VALID_CATEGORIES,
+  VALID_UNITS,
+} from '@/lib/inventory-logic';
+import { getCategoryLabel, getUnitLabel, t, type Locale } from '@/lib/i18n';
+import Modal from './Modal';
+
+export interface QuickAddItemPayload {
+  name: string;
+  quantity: number;
+  unit: GroceryUnit;
+  location: StorageLocation;
+  category: FoodCategory;
+  iconKey: FoodIconKey;
+  emoji: string;
+  shelfLifeDays: number;
+  purchaseDate: string;
+  lineTotal: number;
+}
+
+interface QuickAddItemModalProps {
+  locale: Locale;
+  todayIso: string;
+  defaultCurrency: string;
+  onClose: () => void;
+  onAddItem: (payload: QuickAddItemPayload) => void;
+}
+
+export default function QuickAddItemModal({
+  locale,
+  todayIso,
+  defaultCurrency,
+  onClose,
+  onAddItem,
+}: QuickAddItemModalProps) {
+  const [name, setName] = useState('');
+  const [quantityText, setQuantityText] = useState('1');
+  const [unit, setUnit] = useState<GroceryUnit>('pcs');
+  const [location, setLocation] = useState<StorageLocation>('FRIDGE');
+  const [category, setCategory] = useState<FoodCategory>('other');
+  const [iconKey, setIconKey] = useState<FoodIconKey>('box');
+  const [emoji, setEmoji] = useState('📦');
+  const [shelfLifeText, setShelfLifeText] = useState(String(DEFAULT_SHELF_LIFE_DAYS.other));
+  const [purchaseDate, setPurchaseDate] = useState(todayIso);
+  const [priceText, setPriceText] = useState('');
+  const [hasEditedClassification, setHasEditedClassification] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const applyHeuristicSuggestion = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed || hasEditedClassification) return;
+    const match = classifyItemHeuristic(trimmed, trimmed);
+    setLocation(match.location);
+    setCategory(match.category);
+    setIconKey(match.iconKey);
+    setEmoji(match.emoji);
+    setShelfLifeText(String(match.shelfLifeDays));
+  };
+
+  const handleCategoryChange = (nextCat: FoodCategory) => {
+    setHasEditedClassification(true);
+    setCategory(nextCat);
+    const visuals = DEFAULT_CATEGORY_VISUALS[nextCat];
+    setIconKey(visuals.iconKey);
+    setEmoji(visuals.emoji);
+    if (location !== 'FREEZER') {
+      setShelfLifeText(String(visuals.shelfLifeDays));
+    }
+  };
+
+  const handleLocationChange = (nextLoc: StorageLocation) => {
+    setHasEditedClassification(true);
+    setLocation(nextLoc);
+    const currentShelf = Number(shelfLifeText);
+    if (nextLoc === 'FREEZER') {
+      const nextDays = Number.isFinite(currentShelf)
+        ? Math.max(currentShelf, DEFAULT_SHELF_LIFE_DAYS.frozen)
+        : DEFAULT_SHELF_LIFE_DAYS.frozen;
+      setShelfLifeText(String(nextDays));
+    } else if (location === 'FREEZER' && category !== 'frozen') {
+      setShelfLifeText(String(DEFAULT_SHELF_LIFE_DAYS[category]));
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setErrorMsg(t(locale, 'quickAdd.errNameRequired'));
+      return;
+    }
+
+    let finalLocation = location;
+    let finalCategory = category;
+    let finalIconKey = iconKey;
+    let finalEmoji = emoji;
+    let finalShelfLife = Number.parseInt(shelfLifeText, 10);
+
+    if (!hasEditedClassification && category === 'other') {
+      const match = classifyItemHeuristic(trimmedName, trimmedName);
+      if (match.category !== 'other') {
+        finalLocation = match.location;
+        finalCategory = match.category;
+        finalIconKey = match.iconKey;
+        finalEmoji = match.emoji;
+        finalShelfLife = match.shelfLifeDays;
+      }
+    }
+
+    const parsedQty = Number.parseFloat(quantityText);
+    const quantity = roundQty(Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1);
+    const parsedPrice = Number.parseFloat(priceText);
+    const lineTotal = roundMoney(Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : 0);
+    const safeShelfLife = Math.max(
+      1,
+      Math.min(
+        1825,
+        Number.isFinite(finalShelfLife) && finalShelfLife >= 1
+          ? Math.round(finalShelfLife)
+          : finalLocation === 'FREEZER'
+            ? DEFAULT_SHELF_LIFE_DAYS.frozen
+            : DEFAULT_SHELF_LIFE_DAYS[finalCategory]
+      )
+    );
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(purchaseDate) ? purchaseDate : todayIso;
+
+    onAddItem({
+      name: trimmedName,
+      quantity,
+      unit,
+      location: finalLocation,
+      category: finalCategory,
+      iconKey: finalIconKey,
+      emoji: finalEmoji,
+      shelfLifeDays: safeShelfLife,
+      purchaseDate: safeDate,
+      lineTotal,
+    });
+    onClose();
+  };
+
+  return (
+    <Modal
+      ariaLabelledBy="quick-add-modal-title"
+      onClose={onClose}
+      maxWidthClass="sm:max-w-lg"
+      alignBottomOnMobile
+    >
+      <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 border-b border-slate-100">
+        <div>
+          <h2 id="quick-add-modal-title" className="text-lg font-bold text-slate-900">
+            {t(locale, 'quickAdd.title')}
+          </h2>
+          <p className="text-xs text-slate-600 mt-0.5">{t(locale, 'quickAdd.subtitle')}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t(locale, 'quickAdd.closeAria')}
+          className="min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
+        {errorMsg && (
+          <p
+            role="alert"
+            className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-900"
+          >
+            {errorMsg}
+          </p>
+        )}
+
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold text-slate-700">
+            {t(locale, 'quickAdd.nameLabel')}
+          </span>
+          <input
+            type="text"
+            autoFocus
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (errorMsg) setErrorMsg(null);
+            }}
+            onBlur={() => applyHeuristicSuggestion(name)}
+            placeholder={t(locale, 'quickAdd.namePlaceholder')}
+            className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </label>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">
+              {t(locale, 'scan.colQty')}
+            </span>
+            <input
+              type="number"
+              step="any"
+              min="0.01"
+              value={quantityText}
+              onChange={(e) => setQuantityText(e.target.value)}
+              className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">
+              {t(locale, 'detail.editUnit')}
+            </span>
+            <select
+              value={unit}
+              onChange={(e) => setUnit(e.target.value as GroceryUnit)}
+              className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              {VALID_UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {getUnitLabel(u, locale)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">
+              {t(locale, 'detail.storageLocation')}
+            </span>
+            <select
+              value={location}
+              onChange={(e) => handleLocationChange(e.target.value as StorageLocation)}
+              className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              <option value="FRIDGE">{t(locale, 'detail.locFridge')}</option>
+              <option value="FREEZER">{t(locale, 'detail.locFreezer')}</option>
+              <option value="CABINET">{t(locale, 'detail.locCabinet')}</option>
+            </select>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">
+              {t(locale, 'detail.editCategory')}
+            </span>
+            <select
+              value={category}
+              onChange={(e) => handleCategoryChange(e.target.value as FoodCategory)}
+              className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              {VALID_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {getCategoryLabel(c, locale)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">
+              {t(locale, 'detail.editPurchaseDate')}
+            </span>
+            <input
+              type="date"
+              value={purchaseDate}
+              onChange={(e) => setPurchaseDate(e.target.value)}
+              className="w-full min-h-[44px] px-2.5 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">
+              {t(locale, 'detail.editShelfLifeDays')}
+            </span>
+            <input
+              type="number"
+              min="1"
+              max="1825"
+              value={shelfLifeText}
+              onChange={(e) => {
+                setHasEditedClassification(true);
+                setShelfLifeText(e.target.value);
+              }}
+              className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">
+              {t(locale, 'quickAdd.priceOptional', { currency: defaultCurrency })}
+            </span>
+            <input
+              type="number"
+              step="any"
+              min="0"
+              value={priceText}
+              onChange={(e) => setPriceText(e.target.value)}
+              placeholder="0"
+              className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </label>
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            {t(locale, 'common.cancel')}
+          </button>
+          <button
+            type="submit"
+            className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            {t(locale, 'quickAdd.submitBtn')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

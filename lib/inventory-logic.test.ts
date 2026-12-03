@@ -5,6 +5,7 @@ import {
   assignShelfZone,
   buildAutoShoppingList,
   classifyItemHeuristic,
+  computeMovedItemShelfLife,
   computeScaledDimensions,
   computeSpendingInsights,
   createInventoryFromDraft,
@@ -626,5 +627,140 @@ test('formatFeedbackDelta formats count items without x prefix and preserves uni
   assert.equal(formatFeedbackDelta(1, 'L'), '+1L');
   assert.equal(formatFeedbackDelta(1, 'pack'), '+1 pk');
 });
+
+test('classifyItemHeuristic avoids Vietnamese/Malay/English keyword collisions and places sauces on cabinet_mid', () => {
+  const cases: Array<[string, string, 'FRIDGE' | 'FREEZER' | 'CABINET', string]> = [
+    ['Bơ sáp Đắk Lắk', 'Avocado', 'FRIDGE', 'produce'],
+    ['Quả bơ', 'Fresh Avocado', 'FRIDGE', 'produce'],
+    ['Bơ lạt President', 'Unsalted Butter', 'FRIDGE', 'dairy'],
+    ['Ớt chuông đỏ', 'Red Bell Pepper', 'FRIDGE', 'produce'],
+    ['LADA BENGGALA HIJAU', 'Green Bell Pepper', 'FRIDGE', 'produce'],
+    ['Tiêu đen xay', 'Ground Black Pepper', 'CABINET', 'spices_oil'],
+    ['Hành lá tươi', 'Spring Onion', 'FRIDGE', 'produce'],
+    ['DAUN BAWANG', 'Scallion', 'FRIDGE', 'produce'],
+    ['Hành tây Đà Lạt', 'Yellow Onion', 'CABINET', 'produce'],
+    ['Kem tươi Whipping Cream', 'Whipping Cream', 'FRIDGE', 'dairy'],
+    ['Chả cá thác lác', 'Fish Cake', 'FRIDGE', 'seafood'],
+    ['Chả lụa Huế', 'Vietnamese Pork Roll', 'FRIDGE', 'meat'],
+    ['Kem chống nắng Anessa', 'Sunscreen SPF50', 'CABINET', 'household'],
+  ];
+
+  for (const [orig, eng, expectedLoc, expectedCat] of cases) {
+    const result = classifyItemHeuristic(orig, eng);
+    assert.equal(
+      result.location,
+      expectedLoc,
+      `Expected "${orig}" (${eng}) -> ${expectedLoc}, got ${result.location}`
+    );
+    assert.equal(
+      result.category,
+      expectedCat,
+      `Expected "${orig}" (${eng}) -> ${expectedCat}, got ${result.category}`
+    );
+  }
+
+  assert.equal(assignShelfZone('CABINET', 'sauces'), 'cabinet_mid');
+});
+
+test('computeMovedItemShelfLife and getItemAlertStatus handle moving meat into FREEZER and thawing back', () => {
+  const freshChicken: InventoryItem = {
+    id: 'chicken-move',
+    originalName: 'Chicken Breast',
+    englishName: 'Chicken Breast',
+    detectedLanguage: 'en',
+    quantity: 1,
+    initialQuantity: 1,
+    unit: 'kg',
+    unitPrice: 12,
+    lineTotal: 12,
+    currency: 'MYR',
+    location: 'FRIDGE',
+    shelfZone: 'fridge_mid',
+    category: 'meat',
+    iconKey: 'chicken',
+    emoji: '🍗',
+    purchaseDate: '2026-12-01',
+    shelfLifeDays: 3,
+    addedAt: '2026-12-01T00:00:00Z',
+  };
+
+  // Moving fresh meat to FREEZER extends shelfLifeDays to 90
+  const frozenShelfLife = computeMovedItemShelfLife(freshChicken, 'FREEZER', '2026-12-02');
+  assert.equal(frozenShelfLife, 90);
+
+  // Even when a meat override (3d) is configured, a frozen meat item uses the frozen override/shelf life
+  const frozenChicken: InventoryItem = {
+    ...freshChicken,
+    location: 'FREEZER',
+    shelfZone: 'freezer',
+    shelfLifeDays: frozenShelfLife,
+  };
+  const frozenAlert = getItemAlertStatus(frozenChicken, '2026-12-15', { meat: 3, frozen: 90 });
+  assert.equal(frozenAlert.shelfLifeDays, 90);
+  assert.equal(frozenAlert.expiryStatus, 'fresh');
+
+  // Thawing back to FRIDGE 10 days later grants fresh meat shelf life from today (10 + 3 = 13d from purchase)
+  const thawedShelfLife = computeMovedItemShelfLife(frozenChicken, 'FRIDGE', '2026-12-11');
+  assert.equal(thawedShelfLife, 13);
+  const thawedAlert = getItemAlertStatus(
+    { ...frozenChicken, location: 'FRIDGE', shelfZone: 'fridge_mid', shelfLifeDays: thawedShelfLife },
+    '2026-12-11'
+  );
+  assert.equal(thawedAlert.daysUntilExpiry, 3);
+  assert.equal(thawedAlert.expiryStatus, 'soon');
+
+  // Thawing a 7-day dairy item after 10 days yields 7 days left -> fresh
+  const frozenMilk: InventoryItem = {
+    ...frozenChicken,
+    id: 'milk-move',
+    category: 'dairy',
+    shelfLifeDays: 90,
+  };
+  const thawedMilkShelfLife = computeMovedItemShelfLife(frozenMilk, 'FRIDGE', '2026-12-11');
+  assert.equal(thawedMilkShelfLife, 17);
+  const thawedMilkAlert = getItemAlertStatus(
+    { ...frozenMilk, location: 'FRIDGE', shelfZone: 'fridge_top', shelfLifeDays: thawedMilkShelfLife },
+    '2026-12-11'
+  );
+  assert.equal(thawedMilkAlert.daysUntilExpiry, 7);
+  assert.equal(thawedMilkAlert.expiryStatus, 'fresh');
+});
+
+test('parseImportedCsvItems strips UTF-8 BOM and preserves legitimate leading apostrophes', () => {
+  const csvWithBom =
+    '\uFEFFOriginal Name,English Name,Quantity,Unit,Location,Category\n' +
+    "'O'Brien's Bread,'O'Brien's Bread,1,pcs,CABINET,bakery\n" +
+    "'=SUM(A1),Formula Item,2,pcs,CABINET,other";
+
+  const parsed = parseImportedCsvItems(csvWithBom);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.items.length, 2);
+    assert.equal(parsed.items[0].originalName, "'O'Brien's Bread");
+    assert.equal(parsed.items[1].originalName, '=SUM(A1)');
+  }
+});
+
+test('computeSpendingInsights does not inflate day-1 usage velocity by 7x', () => {
+  const insights = computeSpendingInsights(
+    [],
+    [],
+    [
+      {
+        id: 'u-day1',
+        itemId: 'eggs-1',
+        itemName: 'Eggs',
+        amountUsed: 2,
+        unit: 'pcs',
+        date: '2026-12-01',
+        timestamp: '2026-12-01T08:00:00Z',
+      },
+    ],
+    '2026-12-01'
+  );
+  assert.equal(insights.topUsedItems.length, 1);
+  assert.equal(insights.topUsedItems[0].perWeekRate, 2);
+});
+
 
 

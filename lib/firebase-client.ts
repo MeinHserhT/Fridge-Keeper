@@ -2,7 +2,7 @@
 
 export interface FirebaseSignInResult {
   status: 'authenticated' | 'forbidden' | 'cancelled';
-  user?: { email: string; name: string };
+  user?: { email: string; name: string; uid?: string };
   email?: string | null;
 }
 
@@ -75,7 +75,7 @@ export async function signInWithFirebaseGoogle(): Promise<FirebaseSignInResult> 
 
   const data = (await res.json().catch(() => ({}))) as {
     authenticated?: boolean;
-    user?: { email: string; name: string };
+    user?: { email: string; name: string; uid?: string };
     reason?: string;
     email?: string;
     code?: string;

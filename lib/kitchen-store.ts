@@ -151,7 +151,14 @@ function resolveFirestoreClient(
     return opts.firestore;
   }
   const env = opts?.env ?? process.env;
-  return getAdminFirestore(env) as unknown as FirestoreClientLike | null;
+  if (!isFirebaseAdminConfigured(env)) {
+    return null;
+  }
+  const client = getAdminFirestore(env) as unknown as FirestoreClientLike | null;
+  if (!client) {
+    throw new Error('Firebase Admin Firestore client failed to initialize.');
+  }
+  return client;
 }
 
 function cloneState(state: FridgeKeeperState): FridgeKeeperState {

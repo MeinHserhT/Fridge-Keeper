@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
   const res = NextResponse.json(
     {
       authenticated: true,
-      user: { email: verified.email, name: verified.name },
+      user: { email: verified.email, name: verified.name, uid: verified.uid },
     },
     { headers: { 'Cache-Control': 'no-store' } }
   );

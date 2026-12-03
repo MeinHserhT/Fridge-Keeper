@@ -541,3 +541,23 @@ test('Firestore backend supports CAS version writes, conflict detection, and saf
   assert.equal(await readKitchenVersion(uid, { firestore: client }), 2);
 });
 
+test('Firestore backend throws instead of falling back to RAM when Admin env is configured but fails to initialize', async () => {
+  const badAdminEnv = {
+    FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      project_id: 'broken-project',
+      client_email: 'broken@broken-project.iam.gserviceaccount.com',
+      private_key: 'not-a-valid-pem-key',
+    }),
+  };
+
+  await assert.rejects(
+    () => readKitchenState('uid-broken-admin', { env: badAdminEnv }),
+    /Firebase Admin Firestore client failed to initialize/
+  );
+  await assert.rejects(
+    () => writeKitchenState('uid-broken-admin', 0, makeState(), { env: badAdminEnv }),
+    /Firebase Admin Firestore client failed to initialize/
+  );
+});
+
+

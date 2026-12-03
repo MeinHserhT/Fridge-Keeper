@@ -11,6 +11,7 @@ import {
   Download,
   Hand,
   History,
+  Plus,
   RefreshCw,
   Refrigerator,
   ScanLine,
@@ -22,7 +23,6 @@ import {
 import type {
   ActiveTab,
   AppSettings,
-  FridgeKeeperState,
   GroceryUnit,
   InventoryItem,
   ParsedReceiptDraft,
@@ -34,7 +34,9 @@ import {
   assignShelfZone,
   buildAutoShoppingList,
   capUsageLog,
+  computeMovedItemShelfLife,
   computeSpendingInsights,
+  convertUnitAmount,
   exportStateToJson,
   formatFeedbackDelta,
   formatQuantityBadge,
@@ -44,6 +46,8 @@ import {
   getItemAlertStatus,
   getTodayIso,
   mergeDraftIntoInventory,
+  normalizePrintName,
+  roundMoney,
   roundQty,
 } from '@/lib/inventory-logic';
 import { hasKitchenUserData } from '@/lib/storage';
@@ -51,21 +55,37 @@ import { useKitchenSync } from '@/hooks/use-kitchen-sync';
 import {
   getCategoryLabel,
   getInitialLocale,
+  getLocationLabel,
   saveLocale,
   t,
   type Locale,
 } from '@/lib/i18n';
 import dynamic from 'next/dynamic';
 import VisualKitchen from './VisualKitchen';
-import ItemDetailModal from './ItemDetailModal';
+import ItemDetailModal, { type ItemEditPatch } from './ItemDetailModal';
 import ShoppingListView from './ShoppingListView';
 import InsightsDashboard from './InsightsDashboard';
 import HistoryView from './HistoryView';
 import SignInGate, { triggerSignOut } from './SignInGate';
 import type { FeedbackPopData } from './FeedbackPop';
+import type { QuickAddItemPayload } from './QuickAddItemModal';
 
 const ReceiptScannerModal = dynamic(() => import('./ReceiptScannerModal'), { ssr: false });
 const SettingsModal = dynamic(() => import('./SettingsModal'), { ssr: false });
+const QuickAddItemModal = dynamic(() => import('./QuickAddItemModal'), { ssr: false });
+
+type ActionToast =
+  | { kind: 'usage'; entryId: string; message: string }
+  | {
+      kind: 'restock';
+      itemId: string;
+      prevQuantity: number;
+      prevPurchaseDate: string;
+      message: string;
+    }
+  | { kind: 'info'; message: string };
+
+const TOAST_AUTO_DISMISS_MS = 6_000;
 
 interface AuthenticatedAppUser {
   email: string;
@@ -113,6 +133,7 @@ export default function FridgeKeeperApp() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('kitchen');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [useTodayMode, setUseTodayMode] = useState(false);
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'expiring' | 'empty'>('all');
@@ -123,10 +144,8 @@ export default function FridgeKeeperApp() {
   const feedbackTimersRef = useRef<Map<string, number>>(new Map());
   const feedbackSeqRef = useRef(0);
   const newlyAddedTimerRef = useRef<number | null>(null);
-  const [lastUsageToast, setLastUsageToast] = useState<{
-    entryId: string;
-    message: string;
-  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [actionToast, setActionToast] = useState<ActionToast | null>(null);
   const [insightsCurrency, setInsightsCurrency] = useState<string | undefined>(undefined);
   const [todayIso, setTodayIso] = useState<string>(() => getTodayIso());
 
@@ -184,6 +203,7 @@ export default function FridgeKeeperApp() {
   const handleAuthRevoked = useCallback((statusCode: 401 | 403) => {
     setSettingsOpen(false);
     setScannerOpen(false);
+    setQuickAddOpen(false);
     setSelectedItemId(null);
     setAuth((prev) => ({
       status: statusCode === 403 ? 'forbidden' : 'unauthenticated',
@@ -199,6 +219,8 @@ export default function FridgeKeeperApp() {
     state,
     hydrated,
     syncStatus,
+    syncErrorCode,
+    hasUnsyncedChanges,
     lastSyncedAt,
     storageWarningKey,
     clearStorageWarning,
@@ -253,17 +275,20 @@ export default function FridgeKeeperApp() {
     let low = 0;
     let expiring = 0;
     let empty = 0;
+    let attention = 0;
     for (const item of state.items) {
       const a = getItemAlertStatus(item, todayIso, state.settings.shelfLifeOverrides);
       if (a.isDepleted) {
         empty += 1;
       } else {
         active += 1;
+        const isExpiring = a.expiryStatus === 'soon' || a.expiryStatus === 'expired';
         if (a.isLowStock) low += 1;
-        if (a.expiryStatus === 'soon' || a.expiryStatus === 'expired') expiring += 1;
+        if (isExpiring) expiring += 1;
+        if (a.isLowStock || isExpiring) attention += 1;
       }
     }
-    return { active, low, expiring, empty };
+    return { active, low, expiring, empty, attention };
   }, [state.items, todayIso, state.settings.shelfLifeOverrides]);
 
   // Filtered items for visual shelves (matches EN, VI, originalName, and localized category label)
@@ -327,8 +352,41 @@ export default function FridgeKeeperApp() {
       if (newlyAddedTimerRef.current !== null) {
         window.clearTimeout(newlyAddedTimerRef.current);
       }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
     };
   }, []);
+
+  const dismissActionToast = () => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setActionToast(null);
+  };
+
+  const showActionToast = (toast: ActionToast) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setActionToast(toast);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setActionToast(null);
+    }, TOAST_AUTO_DISMISS_MS);
+  };
+
+  const flashNewlyAdded = (ids: string[]) => {
+    setNewlyAddedIds(ids);
+    if (newlyAddedTimerRef.current !== null) {
+      window.clearTimeout(newlyAddedTimerRef.current);
+    }
+    newlyAddedTimerRef.current = window.setTimeout(() => {
+      newlyAddedTimerRef.current = null;
+      setNewlyAddedIds([]);
+    }, 2800);
+  };
 
   const triggerBatchFeedback = (
     entries: Array<{ itemId: string; delta: number; unit: GroceryUnit }>
@@ -372,51 +430,68 @@ export default function FridgeKeeperApp() {
     delta: number,
     deltaUnit?: GroceryUnit
   ) => {
-    const target = state.items.find((i) => i.id === itemId);
-    if (!target) return;
-    const effectiveUnit = deltaUnit ?? target.unit;
-    const { nextQuantity, actualUsed } = applyQuantityChange(target, delta, effectiveUnit);
-    const addedAmount = roundQty(nextQuantity - target.quantity);
+    const result: {
+      value: {
+        target: InventoryItem;
+        actualUsed: number;
+        addedAmount: number;
+        logEntryId: string;
+      } | null;
+    } = { value: null };
 
-    const logEntryId = generateUniqueId('use');
-    const newEntry =
-      actualUsed > 0
-        ? {
-            id: logEntryId,
-            itemId: target.id,
-            itemName: target.englishName,
-            amountUsed: actualUsed,
-            unit: target.unit,
-            date: todayIso,
-            timestamp: new Date().toISOString(),
-          }
-        : null;
+    setState((prev) => {
+      const target = prev.items.find((i) => i.id === itemId);
+      if (!target) return prev;
+      const effectiveUnit = deltaUnit ?? target.unit;
+      const { nextQuantity, actualUsed } = applyQuantityChange(target, delta, effectiveUnit);
+      const addedAmount = roundQty(nextQuantity - target.quantity);
+      if (actualUsed === 0 && addedAmount === 0) return prev;
 
-    setState((prev) => ({
-      ...prev,
-      items: prev.items.map((i) =>
-        i.id === itemId
+      const logEntryId = generateUniqueId('use');
+      const newEntry =
+        actualUsed > 0
           ? {
-              ...i,
-              quantity: nextQuantity,
-              initialQuantity: Math.max(i.initialQuantity, nextQuantity),
+              id: logEntryId,
+              itemId: target.id,
+              itemName: target.englishName,
+              amountUsed: actualUsed,
+              unit: target.unit,
+              date: todayIso,
+              timestamp: new Date().toISOString(),
             }
-          : i
-      ),
-      usageLog: newEntry ? capUsageLog([newEntry, ...prev.usageLog]) : prev.usageLog,
-      checkedAutoShoppingIds:
-        nextQuantity > 0
+          : null;
+
+      const updatedItem: InventoryItem = {
+        ...target,
+        quantity: nextQuantity,
+        initialQuantity: Math.max(target.initialQuantity, nextQuantity),
+      };
+      const nextAlert = getItemAlertStatus(updatedItem, todayIso, prev.settings.shelfLifeOverrides);
+      const shouldClearAutoCheck =
+        addedAmount > 0 && !nextAlert.isDepleted && !nextAlert.isLowStock;
+
+      result.value = { target, actualUsed, addedAmount, logEntryId };
+
+      return {
+        ...prev,
+        items: prev.items.map((i) => (i.id === itemId ? updatedItem : i)),
+        usageLog: newEntry ? capUsageLog([newEntry, ...prev.usageLog]) : prev.usageLog,
+        checkedAutoShoppingIds: shouldClearAutoCheck
           ? prev.checkedAutoShoppingIds.filter((id) => id !== itemId)
           : prev.checkedAutoShoppingIds,
-    }));
+      };
+    });
 
-    if (newEntry) {
+    if (!result.value) return;
+    const { target, actualUsed, addedAmount, logEntryId } = result.value;
+    if (actualUsed > 0) {
       triggerFeedback(itemId, -actualUsed, target.unit);
       const usedStr = formatQuantityBadge(actualUsed, target.unit, {
         emptyLabel: t(locale, 'common.empty'),
         packLabel: t(locale, 'common.packShort'),
       });
-      setLastUsageToast({
+      showActionToast({
+        kind: 'usage',
         entryId: logEntryId,
         message: t(locale, 'kitchen.loggedUsage', {
           amount: usedStr,
@@ -442,41 +517,232 @@ export default function FridgeKeeperApp() {
     location: StorageLocation,
     explicitZone?: ShelfZone
   ) => {
-    setState((prev) => ({
-      ...prev,
-      items: prev.items.map((item) =>
-        item.id === itemId
-          ? {
-              ...item,
-              location,
-              shelfZone: explicitZone ?? assignShelfZone(location, item.category),
-            }
-          : item
-      ),
-    }));
+    setState((prev) => {
+      const existing = prev.items.find((i) => i.id === itemId);
+      if (!existing) return prev;
+      const nextZone = explicitZone ?? assignShelfZone(location, existing.category);
+      const nextShelfLife = computeMovedItemShelfLife(existing, location, todayIso);
+      if (
+        existing.location === location &&
+        existing.shelfZone === nextZone &&
+        existing.shelfLifeDays === nextShelfLife
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        items: prev.items.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                location,
+                shelfZone: nextZone,
+                shelfLifeDays: nextShelfLife,
+              }
+            : item
+        ),
+      };
+    });
+  };
+
+  const handleUpdateItem = (itemId: string, patch: ItemEditPatch) => {
+    setState((prev) => {
+      const existing = prev.items.find((i) => i.id === itemId);
+      if (!existing) return prev;
+      const updatedItem: InventoryItem = {
+        ...existing,
+        ...patch,
+      };
+      const nextAlert = getItemAlertStatus(updatedItem, todayIso, prev.settings.shelfLifeOverrides);
+      const shouldClearAutoCheck = !nextAlert.isDepleted && !nextAlert.isLowStock;
+      return {
+        ...prev,
+        items: prev.items.map((item) => (item.id === itemId ? updatedItem : item)),
+        checkedAutoShoppingIds: shouldClearAutoCheck
+          ? prev.checkedAutoShoppingIds.filter((id) => id !== itemId)
+          : prev.checkedAutoShoppingIds,
+      };
+    });
+  };
+
+  const handleQuickAddItem = (payload: QuickAddItemPayload) => {
+    const result: { value: { itemId: string } | null } = { value: null };
+    const normalizedKey = normalizePrintName(payload.name);
+    const nowIso = new Date().toISOString();
+
+    setState((prev) => {
+      const match = prev.items.find(
+        (i) =>
+          i.location === payload.location &&
+          i.unit === payload.unit &&
+          (normalizePrintName(i.originalName) === normalizedKey ||
+            normalizePrintName(i.englishName) === normalizedKey ||
+            (i.vietnameseName ? normalizePrintName(i.vietnameseName) === normalizedKey : false))
+      );
+
+      if (match) {
+        const wasDepleted = match.quantity <= 0;
+        const nextQuantity = wasDepleted
+          ? payload.quantity
+          : roundQty(match.quantity + payload.quantity);
+        const nextInitial = wasDepleted
+          ? payload.quantity
+          : Math.max(match.initialQuantity, nextQuantity);
+        const nextLineTotal = payload.lineTotal > 0 ? payload.lineTotal : match.lineTotal;
+        const nextUnitPrice =
+          payload.lineTotal > 0
+            ? roundMoney(payload.quantity > 0 ? payload.lineTotal / payload.quantity : payload.lineTotal)
+            : match.unitPrice;
+        const updatedItem: InventoryItem = {
+          ...match,
+          quantity: nextQuantity,
+          initialQuantity: nextInitial,
+          purchaseDate: wasDepleted ? payload.purchaseDate : match.purchaseDate,
+          shelfLifeDays: wasDepleted ? payload.shelfLifeDays : match.shelfLifeDays,
+          lineTotal: nextLineTotal,
+          unitPrice: nextUnitPrice,
+          vietnameseName:
+            match.vietnameseName || (locale === 'vi' ? payload.name : undefined),
+        };
+        result.value = { itemId: match.id };
+        return {
+          ...prev,
+          items: prev.items.map((i) => (i.id === match.id ? updatedItem : i)),
+          checkedAutoShoppingIds: prev.checkedAutoShoppingIds.filter((id) => id !== match.id),
+        };
+      }
+
+      const newId = generateUniqueId('item');
+      const newItem: InventoryItem = {
+        id: newId,
+        originalName: payload.name,
+        englishName: payload.name,
+        vietnameseName: locale === 'vi' ? payload.name : undefined,
+        detectedLanguage: locale,
+        quantity: payload.quantity,
+        initialQuantity: payload.quantity,
+        unit: payload.unit,
+        unitPrice: roundMoney(
+          payload.quantity > 0 ? payload.lineTotal / payload.quantity : payload.lineTotal
+        ),
+        lineTotal: payload.lineTotal,
+        currency: prev.settings.defaultCurrency,
+        location: payload.location,
+        shelfZone: assignShelfZone(payload.location, payload.category),
+        category: payload.category,
+        iconKey: payload.iconKey,
+        emoji: payload.emoji,
+        purchaseDate: payload.purchaseDate,
+        shelfLifeDays: payload.shelfLifeDays,
+        addedAt: nowIso,
+      };
+      result.value = { itemId: newId };
+      return {
+        ...prev,
+        items: [newItem, ...prev.items],
+      };
+    });
+
+    if (result.value) {
+      setActiveTab('kitchen');
+      setStockFilter('all');
+      setSearchQuery('');
+      setMobilePane('all');
+      flashNewlyAdded([result.value.itemId]);
+      triggerFeedback(result.value.itemId, payload.quantity, payload.unit);
+      showActionToast({
+        kind: 'info',
+        message: t(locale, 'quickAdd.addedToast', {
+          name: payload.name,
+          location: getLocationLabel(payload.location, locale),
+        }),
+      });
+    }
   };
 
   const handleRestockFull = (itemId: string) => {
-    const target = state.items.find((i) => i.id === itemId);
-    const addedAmount = target ? roundQty(target.initialQuantity - target.quantity) : 0;
+    const result: {
+      value: {
+        target: InventoryItem;
+        addedAmount: number;
+        prevQuantity: number;
+        prevPurchaseDate: string;
+      } | null;
+    } = { value: null };
 
-    setState((prev) => ({
-      ...prev,
-      items: prev.items.map((item) =>
-        item.id === itemId
-          ? {
-              ...item,
-              quantity: item.initialQuantity,
-              purchaseDate: todayIso,
-            }
-          : item
-      ),
-      checkedAutoShoppingIds: prev.checkedAutoShoppingIds.filter((id) => id !== itemId),
-    }));
+    setState((prev) => {
+      const target = prev.items.find((i) => i.id === itemId);
+      if (!target) return prev;
+      const nextQty = Math.max(target.initialQuantity, target.quantity);
+      const addedAmount = roundQty(nextQty - target.quantity);
+      if (addedAmount <= 0 && target.purchaseDate === todayIso) return prev;
 
-    if (target && addedAmount > 0) {
+      result.value = {
+        target,
+        addedAmount,
+        prevQuantity: target.quantity,
+        prevPurchaseDate: target.purchaseDate,
+      };
+
+      return {
+        ...prev,
+        items: prev.items.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                quantity: nextQty,
+                purchaseDate: todayIso,
+              }
+            : item
+        ),
+        checkedAutoShoppingIds: prev.checkedAutoShoppingIds.filter((id) => id !== itemId),
+      };
+    });
+
+    if (!result.value) return;
+    const { target, addedAmount, prevQuantity, prevPurchaseDate } = result.value;
+    if (addedAmount > 0) {
       triggerFeedback(itemId, addedAmount, target.unit);
     }
+    showActionToast({
+      kind: 'restock',
+      itemId,
+      prevQuantity,
+      prevPurchaseDate,
+      message: t(locale, 'kitchen.restockedToast', {
+        name: getDisplayItemName(target, locale),
+      }),
+    });
+  };
+
+  const handleUndoRestock = (
+    itemId: string,
+    prevQuantity: number,
+    prevPurchaseDate: string
+  ) => {
+    const result: { value: { delta: number; unit: GroceryUnit } | null } = { value: null };
+    setState((prev) => {
+      const target = prev.items.find((i) => i.id === itemId);
+      if (!target) return prev;
+      const delta = roundQty(prevQuantity - target.quantity);
+      result.value = { delta, unit: target.unit };
+      return {
+        ...prev,
+        items: prev.items.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                quantity: prevQuantity,
+                purchaseDate: prevPurchaseDate,
+              }
+            : item
+        ),
+      };
+    });
+    if (result.value && result.value.delta !== 0) {
+      triggerFeedback(itemId, result.value.delta, result.value.unit);
+    }
+    dismissActionToast();
   };
 
   const handleDeleteItem = (itemId: string) => {
@@ -495,63 +761,83 @@ export default function FridgeKeeperApp() {
   };
 
   const handleConfirmReceipt = (draft: ParsedReceiptDraft) => {
-    const { receipt, nextItems, affectedIds, feedbackDeltas } = mergeDraftIntoInventory(
-      state.items,
-      draft
-    );
-    const affectedSet = new Set(affectedIds);
+    const result: {
+      value: {
+        affectedIds: string[];
+        feedbackDeltas: Array<{ itemId: string; delta: number; unit: GroceryUnit }>;
+      } | null;
+    } = { value: null };
 
-    setState((prev) => ({
-      ...prev,
-      items: nextItems,
-      receipts: [receipt, ...prev.receipts],
-      checkedAutoShoppingIds: prev.checkedAutoShoppingIds.filter((id) => !affectedSet.has(id)),
-    }));
+    setState((prev) => {
+      const { receipt, nextItems, affectedIds, feedbackDeltas } = mergeDraftIntoInventory(
+        prev.items,
+        draft
+      );
+      const affectedSet = new Set(affectedIds);
+      result.value = { affectedIds, feedbackDeltas };
+      return {
+        ...prev,
+        items: nextItems,
+        receipts: [receipt, ...prev.receipts],
+        checkedAutoShoppingIds: prev.checkedAutoShoppingIds.filter((id) => !affectedSet.has(id)),
+      };
+    });
+
     setScannerOpen(false);
     setActiveTab('kitchen');
     setStockFilter('all');
     setSearchQuery('');
     setMobilePane('all');
-    setNewlyAddedIds(affectedIds);
-    if (newlyAddedTimerRef.current !== null) {
-      window.clearTimeout(newlyAddedTimerRef.current);
+    if (result.value) {
+      flashNewlyAdded(result.value.affectedIds);
+      triggerBatchFeedback(result.value.feedbackDeltas);
     }
-    newlyAddedTimerRef.current = window.setTimeout(() => setNewlyAddedIds([]), 2800);
-    triggerBatchFeedback(feedbackDeltas);
   };
 
   const handleUndoUsage = (entryId: string) => {
-    const entry = state.usageLog.find((u) => u.id === entryId);
-    if (!entry) return;
-    const target = state.items.find((i) => i.id === entry.itemId);
-    const restoredAmount = target
-      ? roundQty(
-          Math.min(target.initialQuantity, roundQty(target.quantity + entry.amountUsed)) -
-            target.quantity
-        )
-      : 0;
+    const result: {
+      value: {
+        itemId: string;
+        restoredAmount: number;
+        unit: GroceryUnit;
+      } | null;
+    } = { value: null };
 
-    setState((prev) => ({
-      ...prev,
-      items: prev.items.map((item) =>
-        item.id === entry.itemId
-          ? {
+    setState((prev) => {
+      const entry = prev.usageLog.find((u) => u.id === entryId);
+      if (!entry) return prev;
+      const target = prev.items.find((i) => i.id === entry.itemId);
+      let restoredAmount = 0;
+
+      const nextItems = target
+        ? prev.items.map((item) => {
+            if (item.id !== entry.itemId) return item;
+            const converted = convertUnitAmount(entry.amountUsed, entry.unit, item.unit);
+            const nextQty = Math.min(item.initialQuantity, roundQty(item.quantity + converted));
+            restoredAmount = roundQty(nextQty - item.quantity);
+            return {
               ...item,
-              quantity: Math.min(
-                item.initialQuantity,
-                roundQty(item.quantity + entry.amountUsed)
-              ),
-            }
-          : item
-      ),
-      usageLog: prev.usageLog.filter((u) => u.id !== entryId),
-    }));
+              quantity: nextQty,
+            };
+          })
+        : prev.items;
 
-    if (target && restoredAmount > 0) {
-      triggerFeedback(entry.itemId, restoredAmount, target.unit);
+      if (target && restoredAmount > 0) {
+        result.value = { itemId: entry.itemId, restoredAmount, unit: target.unit };
+      }
+
+      return {
+        ...prev,
+        items: nextItems,
+        usageLog: prev.usageLog.filter((u) => u.id !== entryId),
+      };
+    });
+
+    if (result.value) {
+      triggerFeedback(result.value.itemId, result.value.restoredAmount, result.value.unit);
     }
-    if (lastUsageToast?.entryId === entryId) {
-      setLastUsageToast(null);
+    if (actionToast?.kind === 'usage' && actionToast.entryId === entryId) {
+      dismissActionToast();
     }
   };
 
@@ -580,9 +866,11 @@ export default function FridgeKeeperApp() {
   const handleSignOut = async () => {
     await triggerSignOut();
     clearLocalForSignOut();
+    dismissActionToast();
     setLegacyExported(false);
     setSettingsOpen(false);
     setScannerOpen(false);
+    setQuickAddOpen(false);
     setSelectedItemId(null);
     setAuth({ status: 'unauthenticated', user: null });
   };
@@ -596,14 +884,13 @@ export default function FridgeKeeperApp() {
         deniedEmail={auth.deniedEmail}
         authErrorCode={auth.authErrorCode}
         onSignedIn={(signedInUser) => {
-          const maybeWithUid = signedInUser as { email: string; name: string; uid?: string };
-          if (maybeWithUid.uid) {
+          if (signedInUser.uid) {
             setAuth({
               status: 'authenticated',
               user: {
-                email: maybeWithUid.email,
-                name: maybeWithUid.name,
-                uid: maybeWithUid.uid,
+                email: signedInUser.email,
+                name: signedInUser.name,
+                uid: signedInUser.uid,
               },
             });
           } else {
@@ -647,7 +934,9 @@ export default function FridgeKeeperApp() {
       : syncStatus === 'offline'
         ? t(locale, 'sync.offline')
         : syncStatus === 'error'
-          ? t(locale, 'sync.error')
+          ? syncErrorCode === 'PAYLOAD_TOO_LARGE'
+            ? t(locale, 'sync.payloadTooLarge')
+            : t(locale, 'sync.error')
           : syncStatus === 'pending'
             ? t(locale, 'sync.pending')
             : formattedSyncTime
@@ -833,7 +1122,9 @@ export default function FridgeKeeperApp() {
               ) : (
                 <Cloud className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
               )}
-              <span className="truncate">{syncStatusLabel}</span>
+              <span className={syncErrorCode === 'PAYLOAD_TOO_LARGE' ? '' : 'truncate'}>
+                {syncStatusLabel}
+              </span>
             </div>
             <button
               type="button"
@@ -871,6 +1162,15 @@ export default function FridgeKeeperApp() {
 
                 {/* Workspace Toolbar */}
                 <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setQuickAddOpen(true)}
+                    className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-teal-200 bg-teal-50 text-teal-900 hover:bg-teal-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    {t(locale, 'kitchen.addItemBtn')}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setUseTodayMode((v) => !v)}
@@ -1026,6 +1326,38 @@ export default function FridgeKeeperApp() {
                 </div>
               )}
 
+              {/* Empty Kitchen Onboarding Callout */}
+              {state.items.length === 0 && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 p-4">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      {t(locale, 'kitchen.emptyTitle')}
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {t(locale, 'kitchen.emptyBody')}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setScannerOpen(true)}
+                      className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl bg-teal-700 text-white hover:bg-teal-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <ScanLine className="w-4 h-4" aria-hidden="true" />
+                      {t(locale, 'nav.scanReceipt')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickAddOpen(true)}
+                      className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      {t(locale, 'kitchen.addItemBtn')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Empty Search/Filter Result Notice */}
               {state.items.length > 0 && hasActiveFilter && filteredItems.length === 0 && (
                 <div
@@ -1101,6 +1433,16 @@ export default function FridgeKeeperApp() {
                   manualShoppingList: prev.manualShoppingList.filter((m) => m.id !== id),
                 }))
               }
+              onClearCheckedManual={() =>
+                setState((prev) => {
+                  const remaining = prev.manualShoppingList.filter((m) => !m.checked);
+                  if (remaining.length === prev.manualShoppingList.length) return prev;
+                  return {
+                    ...prev,
+                    manualShoppingList: remaining,
+                  };
+                })
+              }
             />
           )}
 
@@ -1111,7 +1453,7 @@ export default function FridgeKeeperApp() {
               selectedCurrency={insightsCurrency}
               onSelectCurrency={setInsightsCurrency}
               activeItemCount={alertSummary.active}
-              lowOrExpiringCount={alertSummary.low + alertSummary.expiring}
+              lowOrExpiringCount={alertSummary.attention}
             />
           )}
 
@@ -1127,25 +1469,43 @@ export default function FridgeKeeperApp() {
           )}
         </main>
 
-        {/* Fixed Undo Toast so tapping items never shifts the shelves */}
-        {lastUsageToast && (
+        {/* Fixed Action / Undo Toast so tapping items never shifts the shelves */}
+        {actionToast && (
           <div
             role="status"
             className="fixed bottom-16 md:bottom-4 right-4 left-4 md:left-auto md:max-w-md z-40 flex items-center justify-between gap-3 rounded-xl bg-slate-900 text-white px-4 py-1.5 text-xs sm:text-sm shadow-lg border border-slate-700"
           >
-            <span className="truncate">{lastUsageToast.message}</span>
+            <span className="truncate">{actionToast.message}</span>
             <div className="flex items-center gap-2 shrink-0">
+              {actionToast.kind === 'usage' && (
+                <button
+                  type="button"
+                  onClick={() => handleUndoUsage(actionToast.entryId)}
+                  className="min-h-[44px] px-2 inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
+                >
+                  <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t(locale, 'common.undo')}
+                </button>
+              )}
+              {actionToast.kind === 'restock' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUndoRestock(
+                      actionToast.itemId,
+                      actionToast.prevQuantity,
+                      actionToast.prevPurchaseDate
+                    )
+                  }
+                  className="min-h-[44px] px-2 inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
+                >
+                  <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t(locale, 'common.undo')}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleUndoUsage(lastUsageToast.entryId)}
-                className="min-h-[44px] px-2 inline-flex items-center gap-1 font-semibold text-teal-300 hover:text-teal-200"
-              >
-                <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
-                {t(locale, 'common.undo')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setLastUsageToast(null)}
+                onClick={dismissActionToast}
                 className="min-h-[44px] px-2 text-slate-300 hover:text-white"
               >
                 {t(locale, 'common.dismiss')}
@@ -1162,6 +1522,7 @@ export default function FridgeKeeperApp() {
           {navItems.map((nav) => {
             const Icon = nav.icon;
             const isActive = activeTab === nav.id;
+            const showShoppingBadge = nav.id === 'shopping' && shoppingBadgeCount > 0;
             return (
               <button
                 key={nav.id}
@@ -1172,7 +1533,14 @@ export default function FridgeKeeperApp() {
                   isActive ? 'text-teal-700' : 'text-slate-600'
                 }`}
               >
-                <Icon className="w-5 h-5" aria-hidden="true" />
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon className="w-5 h-5" aria-hidden="true" />
+                  {showShoppingBadge && (
+                    <span className="absolute -top-1.5 -right-3 min-w-[16px] h-4 px-1 rounded-full bg-teal-700 text-white text-[10px] font-mono tabular-nums font-bold leading-4 text-center">
+                      {shoppingBadgeCount > 99 ? '99+' : shoppingBadgeCount}
+                    </span>
+                  )}
+                </span>
                 <span>{nav.label}</span>
               </button>
             );
@@ -1182,6 +1550,7 @@ export default function FridgeKeeperApp() {
         {/* MODALS */}
         {selectedItem && (
           <ItemDetailModal
+            key={selectedItem.id}
             locale={locale}
             item={selectedItem}
             todayIso={todayIso}
@@ -1191,8 +1560,19 @@ export default function FridgeKeeperApp() {
             onClose={() => setSelectedItemId(null)}
             onAdjustQuantity={handleAdjustQuantity}
             onMoveLocation={handleMoveLocation}
+            onUpdateItem={handleUpdateItem}
             onRestockFull={handleRestockFull}
             onDelete={handleDeleteItem}
+          />
+        )}
+
+        {quickAddOpen && (
+          <QuickAddItemModal
+            locale={locale}
+            todayIso={todayIso}
+            defaultCurrency={state.settings.defaultCurrency}
+            onClose={() => setQuickAddOpen(false)}
+            onAddItem={handleQuickAddItem}
           />
         )}
 
@@ -1216,6 +1596,7 @@ export default function FridgeKeeperApp() {
             onChangeLocale={handleChangeLocale}
             state={state}
             userEmail={auth.user?.email ?? null}
+            hasUnsyncedChanges={hasUnsyncedChanges}
             onSignOut={handleSignOut}
             onClose={() => setSettingsOpen(false)}
             onUpdateSettings={handleUpdateSettings}
@@ -1232,6 +1613,7 @@ export default function FridgeKeeperApp() {
                 items: [],
                 receipts: [],
                 usageLog: [],
+                manualShoppingList: [],
                 checkedAutoShoppingIds: [],
               }))
             }

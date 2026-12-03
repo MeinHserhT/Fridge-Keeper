@@ -405,37 +405,39 @@ export async function recordParsedReceiptScan(
   const firestore = resolveFirestoreClient(opts);
   if (firestore) {
     try {
-      const quotaDocId = makeFirestoreQuotaDocId(dateKey, userKey);
-      const quotaRef = firestore.collection(FRIDGE_SCAN_QUOTAS_COLLECTION).doc(quotaDocId);
+      if (limit > 0) {
+        const quotaDocId = makeFirestoreQuotaDocId(dateKey, userKey);
+        const quotaRef = firestore.collection(FRIDGE_SCAN_QUOTAS_COLLECTION).doc(quotaDocId);
 
-      const txResult = await firestore.runTransaction(async (tx) => {
-        const snap = await tx.get(quotaRef);
-        const existingData = snap.exists ? snap.data() : undefined;
-        const existingFps: string[] =
-          existingData &&
-          existingData.dateKey === dateKey &&
-          isNotExpired(existingData.expiresAt, nowMs) &&
-          Array.isArray(existingData.fingerprints)
-            ? existingData.fingerprints.filter((fp): fp is string => typeof fp === 'string')
-            : [];
+        const txResult = await firestore.runTransaction(async (tx) => {
+          const snap = await tx.get(quotaRef);
+          const existingData = snap.exists ? snap.data() : undefined;
+          const existingFps: string[] =
+            existingData &&
+            existingData.dateKey === dateKey &&
+            isNotExpired(existingData.expiresAt, nowMs) &&
+            Array.isArray(existingData.fingerprints)
+              ? existingData.fingerprints.filter((fp): fp is string => typeof fp === 'string')
+              : [];
 
-        const alreadyRecorded = existingFps.includes(fingerprint);
-        const nextFps = alreadyRecorded ? existingFps : [...existingFps, fingerprint];
+          const alreadyRecorded = existingFps.includes(fingerprint);
+          const nextFps = alreadyRecorded ? existingFps : [...existingFps, fingerprint];
 
-        tx.set(quotaRef, {
-          dateKey,
-          fingerprints: nextFps,
-          expiresAt,
+          tx.set(quotaRef, {
+            dateKey,
+            fingerprints: nextFps,
+            expiresAt,
+          });
+
+          return {
+            added: alreadyRecorded ? 0 : 1,
+            used: nextFps.length,
+          };
         });
 
-        return {
-          added: alreadyRecorded ? 0 : 1,
-          used: nextFps.length,
-        };
-      });
-
-      added = txResult.added;
-      used = txResult.used;
+        added = txResult.added;
+        used = txResult.used;
+      }
 
       const cacheDocId = makeFirestoreCacheDocId(dateKey, userKey, imageHash);
       await firestore
@@ -456,23 +458,36 @@ export async function recordParsedReceiptScan(
   } else {
     const upstash = getUpstashRestConfig(env);
     if (upstash) {
-      const res = await runUpstashPipeline(
-        upstash,
-        [
-          ['SADD', setKey, fingerprint],
-          ['EXPIRE', setKey, ttlSeconds],
-          ['SCARD', setKey],
-          ['SET', cacheKey, JSON.stringify(draft), 'EX', ttlSeconds],
-        ],
-        opts?.fetchFn ?? fetch
-      );
-      const saddRes = Number(res?.[0]?.result);
-      const scardRes = Number(res?.[2]?.result);
-      if (Number.isFinite(saddRes) && Number.isFinite(scardRes)) {
-        added = saddRes;
-        used = scardRes;
+      const commands: Array<Array<string | number>> =
+        limit > 0
+          ? [
+              ['SADD', setKey, fingerprint],
+              ['EXPIRE', setKey, ttlSeconds],
+              ['SCARD', setKey],
+              ['SET', cacheKey, JSON.stringify(draft), 'EX', ttlSeconds],
+            ]
+          : [['SET', cacheKey, JSON.stringify(draft), 'EX', ttlSeconds]];
+      const res = await runUpstashPipeline(upstash, commands, opts?.fetchFn ?? fetch);
+      if (limit > 0) {
+        const saddRes = Number(res?.[0]?.result);
+        const scardRes = Number(res?.[2]?.result);
+        if (Number.isFinite(saddRes) && Number.isFinite(scardRes)) {
+          added = saddRes;
+          used = scardRes;
+        }
       }
     }
+  }
+
+  if (limit === 0) {
+    return {
+      allowed: true,
+      limit: 0,
+      used: 0,
+      remaining: 0,
+      resetSeconds: 0,
+      deduplicated: false,
+    };
   }
 
   // Always keep local set in sync as fallback
@@ -487,17 +502,6 @@ export async function recordParsedReceiptScan(
   if (added === null || used === null) {
     added = existedLocally ? 0 : 1;
     used = localSet.size;
-  }
-
-  if (limit === 0) {
-    return {
-      allowed: true,
-      limit: 0,
-      used,
-      remaining: 0,
-      resetSeconds: 0,
-      deduplicated: added === 0,
-    };
   }
 
   return {

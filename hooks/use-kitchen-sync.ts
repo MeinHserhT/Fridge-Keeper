@@ -15,6 +15,8 @@ import {
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'pending' | 'error';
 
+export type SyncErrorCode = 'PAYLOAD_TOO_LARGE' | null;
+
 export type StorageWarningKey =
   | 'kitchen.corruptBackupWarning'
   | 'kitchen.saveFailedWarning';
@@ -34,7 +36,9 @@ export interface UseKitchenSyncResult {
   state: FridgeKeeperState;
   hydrated: boolean;
   syncStatus: SyncStatus;
+  syncErrorCode: SyncErrorCode;
   lastSyncedAt: string | null;
+  hasUnsyncedChanges: boolean;
   storageWarningKey: StorageWarningKey | null;
   clearStorageWarning: () => void;
   legacyPrompt: LegacyMigrationPrompt | null;
@@ -48,8 +52,11 @@ export interface UseKitchenSyncResult {
 }
 
 const POLL_INTERVAL_MS = 20_000;
+const MAX_ERROR_BACKOFF_MS = 160_000;
+const PUT_DEBOUNCE_MS = 700;
 const FOCUS_DEBOUNCE_MS = 1_500;
 const MAX_CONFLICT_RETRIES = 3;
+const KEEPALIVE_MAX_BYTES = 60_000;
 
 interface StateGetResponse {
   version: number;
@@ -94,7 +101,9 @@ export function useKitchenSync({
   const [state, setState] = useState<FridgeKeeperState>(() => createEmptyState());
   const [hydrated, setHydrated] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [syncErrorCode, setSyncErrorCode] = useState<SyncErrorCode>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
   const [storageWarningKey, setStorageWarningKey] = useState<StorageWarningKey | null>(null);
   const [legacyPrompt, setLegacyPrompt] = useState<LegacyMigrationPrompt | null>(null);
 
@@ -114,6 +123,33 @@ export function useKitchenSync({
   const pendingFlushRef = useRef<boolean>(false);
   const legacyPromptRef = useRef<LegacyMigrationPrompt | null>(null);
   const lastFocusSyncMsRef = useRef<number>(0);
+  const debounceTimerRef = useRef<number | null>(null);
+  const consecutiveErrorsRef = useRef<number>(0);
+  const nextAllowedPollAtMsRef = useRef<number>(0);
+
+  const clearDebounceTimer = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }, []);
+
+  const recordSyncError = useCallback((code: SyncErrorCode = null) => {
+    consecutiveErrorsRef.current = Math.min(consecutiveErrorsRef.current + 1, 4);
+    const delayMs = Math.min(
+      MAX_ERROR_BACKOFF_MS,
+      POLL_INTERVAL_MS * 2 ** (consecutiveErrorsRef.current - 1)
+    );
+    nextAllowedPollAtMsRef.current = Date.now() + delayMs;
+    setSyncErrorCode(code);
+    setSyncStatus(isBrowserOffline() ? 'offline' : 'error');
+  }, []);
+
+  const clearSyncErrorBackoff = useCallback(() => {
+    consecutiveErrorsRef.current = 0;
+    nextAllowedPollAtMsRef.current = 0;
+    setSyncErrorCode(null);
+  }, []);
 
   const persistEnvelope = useCallback(
     (
@@ -134,22 +170,30 @@ export function useKitchenSync({
     []
   );
 
-  const handleRevokedSession = useCallback((targetUid: string, status: 401 | 403) => {
-    clearUserSyncEnvelope(targetUid);
-    generationRef.current += 1;
-    activeUidRef.current = null;
-    dirtyRef.current = false;
-    pendingFlushRef.current = false;
-    inFlightRef.current = false;
-    legacyPromptRef.current = null;
-    setLegacyPrompt(null);
-    onAuthRevokedRef.current(status);
-  }, []);
+  const handleRevokedSession = useCallback(
+    (targetUid: string, status: 401 | 403) => {
+      clearDebounceTimer();
+      clearUserSyncEnvelope(targetUid);
+      generationRef.current += 1;
+      activeUidRef.current = null;
+      dirtyRef.current = false;
+      setHasUnsyncedChanges(false);
+      pendingFlushRef.current = false;
+      inFlightRef.current = false;
+      legacyPromptRef.current = null;
+      setLegacyPrompt(null);
+      clearSyncErrorBackoff();
+      onAuthRevokedRef.current(status);
+    },
+    [clearDebounceTimer, clearSyncErrorBackoff]
+  );
 
   const runSyncCycle = useCallback(
-    async (opts?: { forceFullPull?: boolean }) => {
+    async (opts?: { forceFullPull?: boolean; keepalive?: boolean }) => {
       const targetUid = activeUidRef.current;
       if (!targetUid) return;
+
+      clearDebounceTimer();
 
       if (isBrowserOffline()) {
         setSyncStatus('offline');
@@ -197,7 +241,7 @@ export function useKitchenSync({
               return;
             }
             if (!res.ok) {
-              setSyncStatus(isBrowserOffline() ? 'offline' : 'error');
+              recordSyncError(null);
               return;
             }
 
@@ -218,6 +262,7 @@ export function useKitchenSync({
             // Show the user's legacy local items until they decide (nothing silently overwritten)
             currentRef.current = legacyState;
             setState(legacyState);
+            setHasUnsyncedChanges(true);
             setSyncStatus('pending');
             return;
           }
@@ -232,15 +277,19 @@ export function useKitchenSync({
               const sentSeq = mutationSeqRef.current;
               const payloadState = currentRef.current;
               const expectedVersion = versionRef.current;
+              const serializedBody = JSON.stringify({
+                expectedVersion,
+                state: payloadState,
+              });
+              const canUseKeepalive =
+                Boolean(opts?.keepalive) && serializedBody.length < KEEPALIVE_MAX_BYTES;
 
               const res = await fetch('/api/state', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 cache: 'no-store',
-                body: JSON.stringify({
-                  expectedVersion,
-                  state: payloadState,
-                }),
+                ...(canUseKeepalive ? { keepalive: true } : {}),
+                body: serializedBody,
               });
 
               if (isStale()) return;
@@ -261,15 +310,18 @@ export function useKitchenSync({
 
                 versionRef.current = nextVersion;
                 syncedBaseRef.current = canonicalState;
+                clearSyncErrorBackoff();
 
                 if (mutationSeqRef.current !== sentSeq) {
                   // More local edits occurred while PUT was in flight; keep them and loop
                   persistEnvelope(targetUid, currentRef.current, canonicalState, nextVersion);
                   dirtyRef.current = true;
+                  setHasUnsyncedChanges(true);
                   pendingFlushRef.current = true;
                 } else {
                   currentRef.current = canonicalState;
                   dirtyRef.current = false;
+                  setHasUnsyncedChanges(false);
                   persistEnvelope(targetUid, canonicalState, canonicalState, nextVersion);
                   setState(canonicalState);
                   setLastSyncedAt(data.updatedAt ?? new Date().toISOString());
@@ -313,13 +365,18 @@ export function useKitchenSync({
                 continue;
               }
 
-              // Non-conflict error (503, 500, 413, 400): stop retrying automatically; stay offline-safe
-              setSyncStatus(isBrowserOffline() ? 'offline' : 'error');
+              if (res.status === 413) {
+                recordSyncError('PAYLOAD_TOO_LARGE');
+                return;
+              }
+
+              // Non-conflict error (503, 500, 400): stop retrying immediately and back off
+              recordSyncError(null);
               return;
             }
 
             if (!pushSucceeded) {
-              setSyncStatus(isBrowserOffline() ? 'offline' : 'error');
+              recordSyncError(null);
               return;
             }
 
@@ -345,6 +402,7 @@ export function useKitchenSync({
           }
 
           if (res.status === 304) {
+            clearSyncErrorBackoff();
             setLastSyncedAt(new Date().toISOString());
             setSyncStatus(dirtyRef.current ? 'pending' : 'synced');
             if (dirtyRef.current || pendingFlushRef.current) {
@@ -354,13 +412,14 @@ export function useKitchenSync({
           }
 
           if (!res.ok) {
-            setSyncStatus(isBrowserOffline() ? 'offline' : 'error');
+            recordSyncError(null);
             return;
           }
 
           const data = (await res.json()) as StateGetResponse;
           if (isStale()) return;
 
+          clearSyncErrorBackoff();
           const remoteVersion = isValidVersion(data.version) ? data.version : 0;
           const remoteState = data.state ?? null;
 
@@ -387,6 +446,7 @@ export function useKitchenSync({
             syncedBaseRef.current = remoteState;
             versionRef.current = remoteVersion;
             dirtyRef.current = false;
+            setHasUnsyncedChanges(false);
             persistEnvelope(targetUid, remoteState, remoteState, remoteVersion);
             setState(remoteState);
             setLastSyncedAt(data.updatedAt ?? new Date().toISOString());
@@ -398,6 +458,7 @@ export function useKitchenSync({
             if (hasKitchenUserData(currentRef.current)) {
               // Local cached user data exists for this uid; push it up
               dirtyRef.current = true;
+              setHasUnsyncedChanges(true);
               shouldContinue = true;
               continue;
             }
@@ -411,7 +472,7 @@ export function useKitchenSync({
         }
       } catch {
         if (!isStale()) {
-          setSyncStatus(isBrowserOffline() ? 'offline' : 'error');
+          recordSyncError(null);
         }
       } finally {
         if (!isStale()) {
@@ -419,15 +480,24 @@ export function useKitchenSync({
         }
       }
     },
-    [handleRevokedSession, persistEnvelope]
+    [
+      clearDebounceTimer,
+      clearSyncErrorBackoff,
+      handleRevokedSession,
+      persistEnvelope,
+      recordSyncError,
+    ]
   );
 
-  // Hydrate per-uid local envelope & bind all 4 sync triggers when uid changes
+  // Hydrate per-uid local envelope & bind all sync triggers when uid changes
   useEffect(() => {
+    clearDebounceTimer();
     generationRef.current += 1;
     inFlightRef.current = false;
     pendingFlushRef.current = false;
     legacyPromptRef.current = null;
+    consecutiveErrorsRef.current = 0;
+    nextAllowedPollAtMsRef.current = 0;
 
     if (!uid) {
       activeUidRef.current = null;
@@ -440,6 +510,8 @@ export function useKitchenSync({
         setState(empty);
         setHydrated(false);
         setSyncStatus('idle');
+        setSyncErrorCode(null);
+        setHasUnsyncedChanges(false);
         setLastSyncedAt(null);
         setLegacyPrompt(null);
       }, 0);
@@ -462,6 +534,8 @@ export function useKitchenSync({
 
     const initTimer = window.setTimeout(() => {
       setState(initialState);
+      setHasUnsyncedChanges(initialDirty);
+      setSyncErrorCode(null);
       if (loaded.hadCorruptData) {
         setStorageWarningKey('kitchen.corruptBackupWarning');
       }
@@ -475,6 +549,12 @@ export function useKitchenSync({
     }, 0);
 
     const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') {
+        if (dirtyRef.current && !isBrowserOffline()) {
+          void runSyncCycle({ keepalive: true });
+        }
+        return;
+      }
       if (document.visibilityState !== 'visible') return;
       const now = Date.now();
       if (now - lastFocusSyncMsRef.current < FOCUS_DEBOUNCE_MS) return;
@@ -482,41 +562,53 @@ export function useKitchenSync({
       void runSyncCycle();
     };
 
+    const handlePageHide = () => {
+      if (dirtyRef.current && !isBrowserOffline()) {
+        void runSyncCycle({ keepalive: true });
+      }
+    };
+
     const handleOnline = () => {
+      clearSyncErrorBackoff();
       void runSyncCycle();
     };
 
     const handleOffline = () => {
+      clearDebounceTimer();
       setSyncStatus('offline');
     };
 
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
     const pollId = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !isBrowserOffline()) {
-        void runSyncCycle();
-      }
+      if (document.visibilityState !== 'visible' || isBrowserOffline()) return;
+      if (Date.now() < nextAllowedPollAtMsRef.current) return;
+      void runSyncCycle();
     }, POLL_INTERVAL_MS);
 
     return () => {
+      clearDebounceTimer();
       generationRef.current += 1;
       window.clearTimeout(initTimer);
       window.clearInterval(pollId);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [uid, runSyncCycle]);
+  }, [uid, runSyncCycle, clearDebounceTimer, clearSyncErrorBackoff]);
 
   const updateState = useCallback(
     (updater: FridgeKeeperState | ((prev: FridgeKeeperState) => FridgeKeeperState)) => {
       const targetUid = activeUidRef.current;
       const prev = currentRef.current;
       const rawNext = typeof updater === 'function' ? updater(prev) : updater;
+      if (rawNext === prev) return;
       const next: FridgeKeeperState =
         rawNext.usageLog.length > MAX_USAGE_LOG_ENTRIES
           ? { ...rawNext, usageLog: capUsageLog(rawNext.usageLog) }
@@ -527,17 +619,38 @@ export function useKitchenSync({
 
       if (!targetUid) return;
 
+      // If user edits while the legacy migration banner is open, keep their edits inside the legacy snapshot
+      if (legacyPromptRef.current) {
+        const updatedPrompt: LegacyMigrationPrompt = {
+          ...legacyPromptRef.current,
+          localState: next,
+        };
+        legacyPromptRef.current = updatedPrompt;
+        setLegacyPrompt(updatedPrompt);
+        setHasUnsyncedChanges(true);
+        setSyncStatus('pending');
+        return;
+      }
+
       dirtyRef.current = true;
+      setHasUnsyncedChanges(true);
       mutationSeqRef.current += 1;
+      clearSyncErrorBackoff();
       persistEnvelope(targetUid, next, syncedBaseRef.current, versionRef.current);
 
       if (isBrowserOffline()) {
+        clearDebounceTimer();
         setSyncStatus('offline');
       } else {
-        void runSyncCycle();
+        setSyncStatus(inFlightRef.current ? 'syncing' : 'pending');
+        clearDebounceTimer();
+        debounceTimerRef.current = window.setTimeout(() => {
+          debounceTimerRef.current = null;
+          void runSyncCycle();
+        }, PUT_DEBOUNCE_MS);
       }
     },
-    [persistEnvelope, runSyncCycle]
+    [clearDebounceTimer, clearSyncErrorBackoff, persistEnvelope, runSyncCycle]
   );
 
   const triggerSyncNow = useCallback(() => {
@@ -546,8 +659,9 @@ export function useKitchenSync({
       setSyncStatus('offline');
       return;
     }
+    clearSyncErrorBackoff();
     void runSyncCycle({ forceFullPull: !dirtyRef.current });
-  }, [runSyncCycle]);
+  }, [clearSyncErrorBackoff, runSyncCycle]);
 
   const resolveLegacyMergeOrUpload = useCallback(() => {
     const targetUid = activeUidRef.current;
@@ -562,6 +676,7 @@ export function useKitchenSync({
     syncedBaseRef.current = prompt.cloudState;
     versionRef.current = prompt.cloudVersion;
     dirtyRef.current = true;
+    setHasUnsyncedChanges(true);
     mutationSeqRef.current += 1;
     legacyPromptRef.current = null;
 
@@ -587,6 +702,7 @@ export function useKitchenSync({
     syncedBaseRef.current = prompt.cloudState;
     versionRef.current = prompt.cloudVersion;
     dirtyRef.current = false;
+    setHasUnsyncedChanges(false);
     legacyPromptRef.current = null;
 
     clearLegacyLocalState();
@@ -598,6 +714,7 @@ export function useKitchenSync({
   }, [persistEnvelope]);
 
   const clearLocalForSignOut = useCallback(() => {
+    clearDebounceTimer();
     const targetUid = activeUidRef.current;
     if (targetUid) {
       clearUserSyncEnvelope(targetUid);
@@ -609,14 +726,16 @@ export function useKitchenSync({
     syncedBaseRef.current = null;
     versionRef.current = 0;
     dirtyRef.current = false;
+    setHasUnsyncedChanges(false);
     pendingFlushRef.current = false;
     inFlightRef.current = false;
     legacyPromptRef.current = null;
+    clearSyncErrorBackoff();
     setLegacyPrompt(null);
     setState(empty);
     setSyncStatus('idle');
     setLastSyncedAt(null);
-  }, []);
+  }, [clearDebounceTimer, clearSyncErrorBackoff]);
 
   const clearStorageWarning = useCallback(() => {
     setStorageWarningKey(null);
@@ -626,7 +745,9 @@ export function useKitchenSync({
     state,
     hydrated,
     syncStatus,
+    syncErrorCode,
     lastSyncedAt,
+    hasUnsyncedChanges,
     storageWarningKey,
     clearStorageWarning,
     legacyPrompt,

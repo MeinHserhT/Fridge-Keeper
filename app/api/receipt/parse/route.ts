@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import { requireAllowedUser } from '@/lib/auth';
-import { getGeminiServerClient } from '@/lib/gemini-server';
+import { getGeminiModelName, getGeminiServerClient } from '@/lib/gemini-server';
 import {
   checkDailyReceiptScanQuota,
   getCachedReceiptDraft,
@@ -17,6 +17,7 @@ import {
 } from '@/lib/inventory-logic';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -27,9 +28,9 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/heif',
 ]);
 
-// Stay under Vercel's 4.5 MB default request body limit (S2)
+// Stay safely under Vercel's 4.5 MB default request body limit (S2)
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
-const MAX_BASE64_LENGTH = 5_200_000;
+const MAX_BASE64_LENGTH = 4_000_000;
 
 export async function GET() {
   const auth = await requireAllowedUser();
@@ -72,11 +73,34 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as {
+    const rawBody = await req.text();
+    if (Buffer.byteLength(rawBody, 'utf8') > MAX_REQUEST_BYTES) {
+      return NextResponse.json(
+        {
+          error: 'Receipt image is too large (max 4 MB). Please crop or retake the photo.',
+          code: 'IMAGE_TOO_LARGE',
+        },
+        { status: 413 }
+      );
+    }
+
+    let body: {
       imageBase64?: unknown;
       mimeType?: unknown;
       clientDate?: unknown;
     };
+    try {
+      body = JSON.parse(rawBody) as {
+        imageBase64?: unknown;
+        mimeType?: unknown;
+        clientDate?: unknown;
+      };
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid request body.', code: 'INVALID_BODY' },
+        { status: 400 }
+      );
+    }
 
     if (typeof body?.imageBase64 !== 'string' || !body.imageBase64.trim()) {
       return NextResponse.json(
@@ -167,7 +191,7 @@ export async function POST(req: NextRequest) {
     const ai = getGeminiServerClient();
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: getGeminiModelName(),
       contents: {
         parts: [
           {

@@ -209,21 +209,29 @@ export default function InsightsDashboard({
           ) : (
             <div className="flex items-end justify-between gap-2 sm:gap-3 h-56 pt-6 pb-2 border-b border-slate-100">
               {barData.map((bar) => {
-                const heightPct = Math.max(4, Math.round((bar.amount / maxBar) * 100));
+                const hasSpend = bar.amount > 0;
+                const heightPct = hasSpend ? Math.max(4, Math.round((bar.amount / maxBar) * 100)) : 0;
                 return (
                   <div
                     key={bar.key}
                     className="flex-1 flex flex-col items-center justify-end h-full min-w-0 group"
                   >
                     <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-700 mb-1.5 truncate max-w-full">
-                      {bar.amount > 0 ? formatMoney(bar.amount, bar.currency) : '-'}
+                      {hasSpend ? formatMoney(bar.amount, bar.currency) : '-'}
                     </span>
                     <div className="w-full max-w-[52px] flex-1 flex items-end">
-                      <div
-                        title={`${bar.label} (${bar.sublabel}): ${formatMoney(bar.amount, bar.currency)}`}
-                        className="w-full rounded-t-lg bg-teal-600 group-hover:bg-teal-700 transition-all duration-200"
-                        style={{ height: `${heightPct}%` }}
-                      />
+                      {hasSpend ? (
+                        <div
+                          title={`${bar.label} (${bar.sublabel}): ${formatMoney(bar.amount, bar.currency)}`}
+                          className="w-full rounded-t-lg bg-teal-600 group-hover:bg-teal-700 transition-all duration-200"
+                          style={{ height: `${heightPct}%` }}
+                        />
+                      ) : (
+                        <div
+                          title={`${bar.label} (${bar.sublabel}): ${formatMoney(0, bar.currency)}`}
+                          className="w-full h-1 rounded-full bg-slate-200"
+                        />
+                      )}
                     </div>
                     <span className="mt-2 text-[11px] font-medium text-slate-600 truncate w-full text-center">
                       {bar.label}
@@ -241,7 +249,7 @@ export default function InsightsDashboard({
           className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 flex flex-col"
         >
           <div className="flex items-center gap-2 mb-4">
-            <PieChart className="w-4 h-4 text-teal-700" />
+            <PieChart className="w-4 h-4 text-teal-700" aria-hidden="true" />
             <h2 className="text-base font-bold text-slate-900">
               {t(locale, 'insights.byCategoryTitle')}
             </h2>
@@ -284,12 +292,17 @@ export default function InsightsDashboard({
                         className="transition-all duration-150 cursor-pointer"
                         onMouseEnter={() => setHoveredCat(slice.category)}
                         onMouseLeave={() => setHoveredCat(null)}
+                        onClick={() =>
+                          setHoveredCat((prev) =>
+                            prev === slice.category ? null : slice.category
+                          )
+                        }
                       />
                     );
                   })}
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
-                  <span className="text-[11px] text-slate-500 truncate max-w-full">
+                  <span className="text-[11px] text-slate-600 truncate max-w-full">
                     {hoveredSlice
                       ? getCategoryLabel(hoveredSlice.category, locale)
                       : t(locale, 'insights.totalLabel')}
@@ -302,31 +315,44 @@ export default function InsightsDashboard({
                 </div>
               </div>
 
-              <ul className="flex-1 w-full space-y-2 text-xs">
-                {insights.categoryBreakdown.slice(0, 7).map((slice) => (
-                  <li
-                    key={slice.category}
-                    onMouseEnter={() => setHoveredCat(slice.category)}
-                    onMouseLeave={() => setHoveredCat(null)}
-                    className={`flex items-center justify-between gap-2 px-2 py-1 rounded-md transition-colors ${
-                      hoveredCat === slice.category ? 'bg-slate-100' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-sm shrink-0"
-                        style={{ backgroundColor: slice.color }}
-                        aria-hidden="true"
-                      />
-                      <span className="font-medium text-slate-800 truncate">
-                        {getCategoryLabel(slice.category, locale)}
-                      </span>
-                    </span>
-                    <span className="font-mono tabular-nums text-slate-600 shrink-0">
-                      {formatMoney(slice.amount, insights.primaryCurrency)} · {slice.percentage}%
-                    </span>
-                  </li>
-                ))}
+              <ul className="flex-1 w-full space-y-1 text-xs max-h-60 overflow-y-auto pr-1">
+                {insights.categoryBreakdown.map((slice) => {
+                  const isActive = hoveredCat === slice.category;
+                  return (
+                    <li key={slice.category}>
+                      <button
+                        type="button"
+                        aria-pressed={isActive}
+                        onMouseEnter={() => setHoveredCat(slice.category)}
+                        onMouseLeave={() => setHoveredCat(null)}
+                        onFocus={() => setHoveredCat(slice.category)}
+                        onBlur={() => setHoveredCat(null)}
+                        onClick={() =>
+                          setHoveredCat((prev) =>
+                            prev === slice.category ? null : slice.category
+                          )
+                        }
+                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                          isActive ? 'bg-slate-100' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm shrink-0"
+                            style={{ backgroundColor: slice.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="font-medium text-slate-800 truncate">
+                            {getCategoryLabel(slice.category, locale)}
+                          </span>
+                        </span>
+                        <span className="font-mono tabular-nums text-slate-600 shrink-0">
+                          {formatMoney(slice.amount, insights.primaryCurrency)} · {slice.percentage}%
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}

@@ -9,11 +9,12 @@ import {
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 const ADMIN_APP_NAME = 'fridge-keeper-admin';
+const INIT_RETRY_COOLDOWN_MS = 30_000;
 
 interface AdminSingletonState {
   app: App | null;
   db: Firestore | null;
-  initFailed: boolean;
+  lastInitFailedAtMs: number;
 }
 
 const globalForAdmin = globalThis as unknown as {
@@ -25,7 +26,7 @@ function getSingletonState(): AdminSingletonState {
     globalForAdmin.__fridgeKeeperAdmin = {
       app: null,
       db: null,
-      initFailed: false,
+      lastInitFailedAtMs: 0,
     };
   }
   return globalForAdmin.__fridgeKeeperAdmin;
@@ -122,7 +123,10 @@ export function getAdminFirestore(
   if (state.db) {
     return state.db;
   }
-  if (state.initFailed) {
+  if (
+    state.lastInitFailedAtMs > 0 &&
+    Date.now() - state.lastInitFailedAtMs < INIT_RETRY_COOLDOWN_MS
+  ) {
     return null;
   }
 
@@ -146,9 +150,10 @@ export function getAdminFirestore(
 
     state.app = app;
     state.db = db;
+    state.lastInitFailedAtMs = 0;
     return db;
   } catch (err: unknown) {
-    state.initFailed = true;
+    state.lastInitFailedAtMs = Date.now();
     const message = err instanceof Error ? err.message : String(err);
     console.error('[firebase-admin] Failed to initialize Firestore Admin client:', message);
     return null;

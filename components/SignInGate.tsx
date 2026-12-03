@@ -15,7 +15,7 @@ interface SignInGateProps {
   onChangeLocale: (locale: Locale) => void;
   deniedEmail?: string | null;
   authErrorCode?: string | null;
-  onSignedIn?: (user: { email: string; name: string }) => void;
+  onSignedIn?: (user: { email: string; name: string; uid?: string }) => void;
   onForbidden?: (email: string | null) => void;
   onSignOut?: () => Promise<void>;
 }

@@ -205,18 +205,28 @@ async function fetchFirebaseCerts(forceRefresh = false): Promise<Record<string, 
     return cachedCerts.certs;
   }
 
-  const res = await fetch(FIREBASE_CERTS_URL, { cache: 'no-store' });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch Firebase public certificates (${res.status}).`);
-  }
+  try {
+    const res = await fetch(FIREBASE_CERTS_URL, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch Firebase public certificates (${res.status}).`);
+    }
 
-  const certs = (await res.json()) as Record<string, string>;
-  const maxAgeSec = parseMaxAgeSeconds(res.headers.get('cache-control'));
-  cachedCerts = {
-    certs,
-    expiresAtMs: nowMs + maxAgeSec * 1000,
-  };
-  return certs;
+    const certs = (await res.json()) as Record<string, string>;
+    const maxAgeSec = parseMaxAgeSeconds(res.headers.get('cache-control'));
+    cachedCerts = {
+      certs,
+      expiresAtMs: nowMs + maxAgeSec * 1000,
+    };
+    return certs;
+  } catch (err) {
+    if (!forceRefresh && cachedCerts) {
+      return cachedCerts.certs;
+    }
+    throw err;
+  }
 }
 
 interface FirebaseJwtHeader {

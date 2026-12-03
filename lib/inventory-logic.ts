@@ -174,7 +174,7 @@ export function assignShelfZone(
   }
   // CABINET
   if (category === 'grains' || category === 'bakery') return 'cabinet_top';
-  if (category === 'canned' || category === 'spices_oil') return 'cabinet_mid';
+  if (category === 'canned' || category === 'spices_oil' || category === 'sauces') return 'cabinet_mid';
   return 'cabinet_bottom';
 }
 
@@ -184,6 +184,27 @@ export const VALID_ICON_KEYS: FoodIconKey[] = [
   'juice', 'water', 'soda', 'sauce', 'ice_cream', 'frozen_food', 'rice', 'pasta', 'noodles', 'bread',
   'cereal', 'canned', 'chips', 'oil', 'spices', 'coffee', 'cleaning', 'box',
 ];
+
+export const DEFAULT_CATEGORY_VISUALS: Record<
+  FoodCategory,
+  { iconKey: FoodIconKey; emoji: string; defaultLocation: StorageLocation; shelfLifeDays: number }
+> = {
+  dairy: { iconKey: 'milk', emoji: '🥛', defaultLocation: 'FRIDGE', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.dairy },
+  meat: { iconKey: 'beef', emoji: '🥩', defaultLocation: 'FRIDGE', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.meat },
+  seafood: { iconKey: 'fish', emoji: '🐟', defaultLocation: 'FRIDGE', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.seafood },
+  eggs: { iconKey: 'eggs', emoji: '🥚', defaultLocation: 'FRIDGE', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.eggs },
+  produce: { iconKey: 'greens', emoji: '🥬', defaultLocation: 'FRIDGE', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.produce },
+  drinks: { iconKey: 'water', emoji: '💧', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.drinks },
+  sauces: { iconKey: 'sauce', emoji: '🫙', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.sauces },
+  frozen: { iconKey: 'frozen_food', emoji: '🧊', defaultLocation: 'FREEZER', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.frozen },
+  grains: { iconKey: 'rice', emoji: '🍚', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.grains },
+  canned: { iconKey: 'canned', emoji: '🥫', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.canned },
+  snacks: { iconKey: 'chips', emoji: '🥨', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.snacks },
+  bakery: { iconKey: 'bread', emoji: '🍞', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.bakery },
+  spices_oil: { iconKey: 'spices', emoji: '🧂', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.spices_oil },
+  household: { iconKey: 'cleaning', emoji: '🧴', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.household },
+  other: { iconKey: 'box', emoji: '📦', defaultLocation: 'CABINET', shelfLifeDays: DEFAULT_SHELF_LIFE_DAYS.other },
+};
 
 interface HeuristicMatch {
   keywords: string[];
@@ -203,7 +224,8 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
   // 1. Household & non-food supplies (CABINET) — must precede "kem" (ice cream), "ham" (shampoo), "oil" (toilet)
   {
     keywords: [
-      'toothpaste', 'kem đánh răng', 'ubat gigi', 'shampoo', 'syampu', 'soap', 'sabun',
+      'toothpaste', 'kem đánh răng', 'ubat gigi', 'sunscreen', 'kem chống nắng', 'kem dưỡng', 'lotion',
+      'shampoo', 'syampu', 'soap', 'sabun',
       'detergent', 'dishwash', 'pencuci', 'serbuk pencuci', 'bleach', 'toilet roll',
       'toilet paper', 'giấy vệ sinh', 'tissue', 'tisu', 'paper towel', 'cleaner', 'sponge',
       'lampin', 'diaper', 'aluminium foil', 'aluminum foil', 'xà phòng', 'nước rửa',
@@ -241,6 +263,18 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     iconKey: 'canned',
     emoji: '🥫',
     shelfLifeDays: 365,
+  },
+  // 3b. Fresh bell pepper / capsicum (FRIDGE) — must precede 'pepper' and 'lada' in spices
+  {
+    keywords: [
+      'bell pepper', 'green pepper', 'red pepper', 'yellow pepper', 'capsicum',
+      'ớt chuông', 'lada benggala',
+    ],
+    category: 'produce',
+    location: 'FRIDGE',
+    iconKey: 'greens',
+    emoji: '🫑',
+    shelfLifeDays: 7,
   },
   // 4. Spices, curry powder, stock cubes & cooking oil (CABINET) — must precede meat/fish flavors
   {
@@ -319,6 +353,17 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     emoji: '🥤',
     shelfLifeDays: 180,
   },
+  // 6b. Fresh dairy cream (FRIDGE) — must precede 'kem' (ice cream)
+  {
+    keywords: [
+      'whipping cream', 'heavy cream', 'cooking cream', 'sour cream', 'kem tươi', 'kem béo',
+    ],
+    category: 'dairy',
+    location: 'FRIDGE',
+    iconKey: 'milk',
+    emoji: '🥛',
+    shelfLifeDays: 10,
+  },
   // 7. Frozen & ice cream (FREEZER) - before snacks (chocolate) & root produce (kentang goreng)
   {
     keywords: [
@@ -342,6 +387,23 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     iconKey: 'frozen_food',
     emoji: '🧊',
     shelfLifeDays: 90,
+  },
+  // 7b. Chilled fish cake & Vietnamese rolls (FRIDGE) — must precede 'cake'/'kek' in snacks
+  {
+    keywords: ['fish cake', 'fishcake', 'chả cá', 'kek ikan'],
+    category: 'seafood',
+    location: 'FRIDGE',
+    iconKey: 'fish',
+    emoji: '🐟',
+    shelfLifeDays: 5,
+  },
+  {
+    keywords: ['chả lụa', 'giò lụa'],
+    category: 'meat',
+    location: 'FRIDGE',
+    iconKey: 'beef',
+    emoji: '🥩',
+    shelfLifeDays: 5,
   },
   // 8. Snacks, crackers, dried anchovies, peanut butter, biscuits, chocolate (CABINET)
   {
@@ -393,6 +455,18 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     emoji: '🍝',
     shelfLifeDays: 365,
   },
+  // 9b. Fresh spring onion / scallion (FRIDGE) — must precede 'hành' and 'onion' in root produce
+  {
+    keywords: [
+      'spring onion', 'green onion', 'scallion', 'scallions',
+      'hành lá', 'hành hoa', 'daun bawang',
+    ],
+    category: 'produce',
+    location: 'FRIDGE',
+    iconKey: 'greens',
+    emoji: '🥬',
+    shelfLifeDays: 5,
+  },
   // 10. Shelf-stable root produce: onion, garlic, shallot, potato (CABINET per Q11)
   {
     keywords: [
@@ -441,6 +515,15 @@ const HEURISTIC_RULES: HeuristicMatch[] = [
     iconKey: 'cheese',
     emoji: '🧀',
     shelfLifeDays: 21,
+  },
+  // Avocado (FRIDGE produce) — must precede Vietnamese 'bơ' (butter)
+  {
+    keywords: ['avocado', 'avocados', 'quả bơ', 'trái bơ', 'bơ sáp', 'bơ booth', 'bơ 034'],
+    category: 'produce',
+    location: 'FRIDGE',
+    iconKey: 'greens',
+    emoji: '🥑',
+    shelfLifeDays: 5,
   },
   {
     keywords: ['butter', 'margarine', 'bơ', 'mentega', 'バター', '黄油', 'เนย'],
@@ -763,7 +846,10 @@ export interface QuickStepOption {
   unit: GroceryUnit;
 }
 
-export function getQuickUseSteps(unit: GroceryUnit): QuickStepOption[] {
+export function getQuickUseSteps(
+  unit: GroceryUnit,
+  packLabel: string = 'pk'
+): QuickStepOption[] {
   switch (unit) {
     case 'kg':
       return [
@@ -791,8 +877,8 @@ export function getQuickUseSteps(unit: GroceryUnit): QuickStepOption[] {
       ];
     case 'pack':
       return [
-        { label: '-0.5 pk', amount: 0.5, unit: 'pack' },
-        { label: '-1 pk', amount: 1, unit: 'pack' },
+        { label: `-0.5 ${packLabel}`, amount: 0.5, unit: 'pack' },
+        { label: `-1 ${packLabel}`, amount: 1, unit: 'pack' },
       ];
     case 'pcs':
     default:
@@ -867,10 +953,12 @@ export function getItemAlertStatus(
   shelfLifeOverrides?: Partial<Record<FoodCategory, number>>
 ): ItemAlertStatus {
   const daysSincePurchase = Math.max(0, daysBetweenIso(item.purchaseDate, todayIso));
+  const effectiveCategoryForOverride: FoodCategory =
+    item.location === 'FREEZER' ? 'frozen' : item.category;
   const shelfLifeDays =
-    shelfLifeOverrides?.[item.category] ??
+    shelfLifeOverrides?.[effectiveCategoryForOverride] ??
     item.shelfLifeDays ??
-    DEFAULT_SHELF_LIFE_DAYS[item.category];
+    DEFAULT_SHELF_LIFE_DAYS[effectiveCategoryForOverride];
   const daysUntilExpiry = shelfLifeDays - daysSincePurchase;
 
   const isDepleted = item.quantity <= 0;
@@ -905,6 +993,35 @@ export function getItemAlertStatus(
     expiryStatus,
     percentRemaining,
   };
+}
+
+/**
+ * Adjusts estimated shelf life when moving an item into or out of the FREEZER.
+ * Moving into FREEZER extends shelf life to at least 90 days; thawing back to FRIDGE/CABINET
+ * grants the category's fresh shelf life from today so previously frozen items do not immediately flag expired.
+ */
+export function computeMovedItemShelfLife(
+  item: Pick<InventoryItem, 'location' | 'category' | 'shelfLifeDays' | 'purchaseDate'>,
+  nextLocation: StorageLocation,
+  todayIso: string
+): number {
+  if (nextLocation === item.location) {
+    return item.shelfLifeDays;
+  }
+  if (nextLocation === 'FREEZER') {
+    return Math.max(item.shelfLifeDays, DEFAULT_SHELF_LIFE_DAYS.frozen);
+  }
+  if (item.location === 'FREEZER' && item.category !== 'frozen') {
+    const categoryDefault = DEFAULT_SHELF_LIFE_DAYS[item.category];
+    if (
+      categoryDefault < DEFAULT_SHELF_LIFE_DAYS.frozen &&
+      item.shelfLifeDays >= DEFAULT_SHELF_LIFE_DAYS.frozen
+    ) {
+      const daysElapsed = Math.max(0, daysBetweenIso(item.purchaseDate, todayIso));
+      return Math.min(1825, Math.max(categoryDefault, daysElapsed + categoryDefault));
+    }
+  }
+  return item.shelfLifeDays;
 }
 
 export interface AutoShoppingEntry {
@@ -1050,7 +1167,10 @@ export function computeSpendingInsights(
   }
 
   const perReceiptSeries = [...filteredReceipts]
-    .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate))
+    .sort(
+      (a, b) =>
+        a.purchaseDate.localeCompare(b.purchaseDate) || a.createdAt.localeCompare(b.createdAt)
+    )
     .slice(-8)
     .map((r) => ({
       id: r.id,
@@ -1172,7 +1292,7 @@ export function computeSpendingInsights(
   const topUsedItems: UsageVelocityItem[] = Array.from(usageByItem.values())
     .map((u) => {
       const spanDays = Math.max(1, daysBetweenIso(u.earliestDate, todayIso) + 1);
-      const weeks = Math.max(1 / 7, spanDays / 7);
+      const weeks = Math.max(1, spanDays / 7);
       const perWeekRate = roundQty(u.totalUsed / weeks);
       return {
         itemId: u.itemId,
@@ -1235,7 +1355,8 @@ export function parseImportedJsonState(raw: string):
 
         const hasValidLoc = VALID_LOCATIONS.includes(item.location);
         const hasValidCat = VALID_CATEGORIES.includes(item.category);
-        const hasIconKey = typeof item.iconKey === 'string' && item.iconKey.length > 0;
+        const hasIconKey =
+          typeof item.iconKey === 'string' && VALID_ICON_KEYS.includes(item.iconKey as FoodIconKey);
         const hasEmoji = typeof item.emoji === 'string' && item.emoji.trim().length > 0;
         const hasShelfLife = Number.isFinite(Number(item.shelfLifeDays)) && Number(item.shelfLifeDays) >= 1;
 
@@ -1272,12 +1393,15 @@ export function parseImportedJsonState(raw: string):
           location,
           shelfZone,
           category,
-          iconKey: hasIconKey ? item.iconKey : fallback!.iconKey,
+          iconKey: hasIconKey ? (item.iconKey as FoodIconKey) : fallback!.iconKey,
           emoji: String(hasEmoji ? item.emoji : fallback!.emoji).slice(0, 8),
           purchaseDate: /^\d{4}-\d{2}-\d{2}$/.test(String(item.purchaseDate))
             ? String(item.purchaseDate)
             : today,
-          shelfLifeDays: Math.max(1, Number(item.shelfLifeDays) || fallback!.shelfLifeDays),
+          shelfLifeDays: Math.max(
+            1,
+            Math.min(1825, Math.round(Number(item.shelfLifeDays) || fallback!.shelfLifeDays))
+          ),
           storeName: item.storeName ? String(item.storeName).slice(0, 80) : undefined,
           addedAt: String(item.addedAt || nowIso),
         };
@@ -1500,6 +1624,7 @@ export function parseImportedCsvItems(
   | { ok: true; items: InventoryItem[] }
   | { ok: false; error: string; errorCode: 'CSV_EMPTY' | 'CSV_MISSING_NAME' | 'CSV_NO_ITEMS' } {
   const lines = raw
+    .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
@@ -1510,17 +1635,17 @@ export function parseImportedCsvItems(
       error: 'CSV must include a header row and at least one item row.',
     };
   }
-  const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
-  const col = (name: string) => headers.indexOf(name.toLowerCase());
+  const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/[\s_-]+/g, ''));
+  const col = (name: string) => headers.indexOf(name.toLowerCase().replace(/[\s_-]+/g, ''));
 
   const idxOrig = col('originalName');
-  const idxEng = col('englishName');
+  const idxEng = col('englishName') !== -1 ? col('englishName') : col('name');
   const idxVie = col('vietnameseName');
   if (idxOrig === -1 && idxEng === -1) {
     return {
       ok: false,
       errorCode: 'CSV_MISSING_NAME',
-      error: 'CSV must include an originalName or englishName column.',
+      error: 'CSV must include a Name, originalName, or englishName column.',
     };
   }
 
@@ -1529,7 +1654,8 @@ export function parseImportedCsvItems(
 
   for (let i = 1; i < lines.length; i++) {
     const cells = parseCsvLine(lines[i]);
-    const cleanCell = (idx: number) => (idx >= 0 ? (cells[idx] ?? '').replace(/^'/, '') : '');
+    const cleanCell = (idx: number) =>
+      idx >= 0 ? (cells[idx] ?? '').replace(/^'(?=[=+\-@\t])/, '') : '';
     const originalName = cleanCell(idxOrig) || cleanCell(idxEng);
     const englishName = cleanCell(idxEng) || originalName;
     const vietnameseRaw = cleanCell(idxVie);
