@@ -33,10 +33,10 @@ Các bước dưới đây dành cho chủ sở hữu dự án khi triển khai 
 5. Trong **Team Settings**, tắt tùy chọn cho phép Vercel dùng nội dung gói miễn phí để huấn luyện AI.
 6. (Tùy chọn) Trong **Settings -> Functions**, chọn vùng gần Malaysia (Singapore) nếu gói miễn phí cho phép.
 
-### Bước 3. Thêm kho Upstash Redis (dành cho tủ chung ở Phần 4)
+### Bước 3. Thêm kho Upstash Redis (đồng bộ đám mây riêng cho từng tài khoản Google)
 
 1. Trong dự án Vercel, mở tab **Storage -> Create Database -> Upstash for Redis**, chọn gói miễn phí và vùng gần Malaysia.
-2. Gắn cơ sở dữ liệu với dự án ở môi trường **Production** (Vercel sẽ tự tạo biến kết nối như `KV_REST_API_URL` và `KV_REST_API_TOKEN`).
+2. Gắn cơ sở dữ liệu với dự án ở môi trường **Production** (Vercel sẽ tự tạo biến kết nối `KV_REST_API_URL` và `KV_REST_API_TOKEN`; nếu dùng Upstash ngoài Vercel cũng có thể điền `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN`).
 3. Vào **Deployments** và bấm **Redeploy**.
 
 ### Bước 4. Bật đăng nhập Google trên Firebase Console
@@ -58,6 +58,7 @@ Vào **Settings -> Environment Variables** (môi trường **Production**), thê
 | `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | `projectId` trong `firebaseConfig` | Bước 4.4 |
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | `appId` trong `firebaseConfig` (tùy chọn) | Bước 4.4 |
 | `AUTH_SESSION_SECRET` | Chuỗi ngẫu nhiên từ 32 ký tự | `openssl rand -base64 32` |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | URL và token REST của Upstash Redis (cũng hỗ trợ `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`; không có sẽ dùng bộ nhớ tạm khi dev) | Bước 3 |
 | `DAILY_RECEIPT_SCAN_LIMIT` | Số hóa đơn khác nhau tối đa mỗi ngày / người (mặc định `5`, quét lại cùng hóa đơn chỉ tính `1` lần; đặt `0` để không giới hạn) | Tùy chọn |
 | `ALLOWED_EMAILS` | Để trống (hoặc `*`) để **mọi tài khoản Google** đều đăng nhập và quét bill được; hoặc điền danh sách Gmail ngăn cách bởi dấu phẩy nếu muốn giới hạn riêng gia đình | Tùy chọn |
 

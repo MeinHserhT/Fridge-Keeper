@@ -238,9 +238,12 @@ const en = {
 
   // SettingsModal
   'settings.title': 'Kitchen Settings & Data',
-  'settings.subtitle': 'All inventory data is saved locally in your browser',
+  'settings.subtitle':
+    'Synced privately to your Google account with an offline copy on this browser',
   'settings.closeAria': 'Close settings',
   'settings.signedInAs': 'Signed in as',
+  'settings.accountIsolationNote':
+    'Private cloud kitchen for this account. Signing out clears this browser cache.',
   'settings.signOut': 'Sign out',
   'settings.signingOut': 'Signing out...',
   'settings.signOutError': 'Could not sign out. Please try again.',
@@ -271,10 +274,11 @@ const en = {
   'settings.defaultDaysPlaceholder': 'Default {days}d',
   'settings.resetTitle': 'Kitchen Data Reset',
   'settings.resetConfirm':
-    'Clear all items, receipts, and usage history? Export JSON first if you want a backup.',
+    'Clear all items, receipts, and usage history from both this device and your synced cloud storage? Export JSON first if you want a backup.',
   'settings.confirmClear': 'Confirm clear kitchen',
   'settings.clearKitchen': 'Clear Kitchen',
-  'settings.clearedMsg': 'Cleared all inventory items, receipts, and usage logs.',
+  'settings.clearedMsg':
+    'Cleared all inventory items, receipts, and usage logs from this device and cloud storage.',
   'settings.errInvalidJson': 'Invalid JSON file. Please export a fresh backup first.',
   'settings.errInvalidJsonShape': 'JSON file does not match FridgeKeeper backup format.',
   'settings.errCsvEmpty': 'CSV file must include a header row and at least one item.',
@@ -394,6 +398,28 @@ const en = {
     'Firebase sign-in is not configured yet. Add the NEXT_PUBLIC_FIREBASE_* variables in Vercel settings.',
   'auth.errServerNotConfigured':
     'Server session secret is missing. Add AUTH_SESSION_SECRET in Vercel settings and redeploy.',
+
+  // Cloud sync & legacy migration
+  'sync.statusAria': 'Cloud sync status',
+  'sync.syncing': 'Syncing...',
+  'sync.synced': 'Synced to cloud',
+  'sync.syncedTime': 'Synced at {time}',
+  'sync.offline': 'Offline, saved on this device',
+  'sync.pending': 'Changes waiting to sync',
+  'sync.error': 'Sync failed, changes saved locally',
+  'sync.retry': 'Retry sync',
+  'sync.syncNow': 'Sync now',
+  'sync.legacyTitle': 'Unsynced local kitchen data found',
+  'sync.legacyConflictBody':
+    'This browser has {localItems} local items from before cloud sync, while your Google account already has {cloudItems} items in the cloud. Export a JSON backup first, then choose how to continue.',
+  'sync.legacyEmptyCloudBody':
+    'This browser has {localItems} local items from before cloud sync. Export a JSON backup first if you like, then upload them to your private cloud kitchen or discard them.',
+  'sync.legacyExportBtn': 'Export JSON backup',
+  'sync.legacyExported': 'Backup exported',
+  'sync.legacyMergeBtn': 'Merge with cloud',
+  'sync.legacyUploadBtn': 'Upload to cloud',
+  'sync.legacyUseCloudBtn': 'Use cloud data',
+  'sync.legacyDiscardBtn': 'Discard local data',
 
   // Error boundary
   'error.title': 'Something went wrong',
@@ -616,9 +642,12 @@ const vi: Record<TranslationKey, string> = {
 
   // SettingsModal
   'settings.title': 'Cài đặt & Dữ liệu tủ bếp',
-  'settings.subtitle': 'Dữ liệu hiện được lưu cục bộ trên trình duyệt này',
+  'settings.subtitle':
+    'Đồng bộ riêng theo tài khoản Google và lưu bản đệm ngoại tuyến trên trình duyệt này',
   'settings.closeAria': 'Đóng cài đặt',
   'settings.signedInAs': 'Đang đăng nhập',
+  'settings.accountIsolationNote':
+    'Tủ mây riêng của tài khoản này. Khi đăng xuất, bản đệm trên trình duyệt sẽ được xóa sạch.',
   'settings.signOut': 'Đăng xuất',
   'settings.signingOut': 'Đang đăng xuất...',
   'settings.signOutError': 'Không thể đăng xuất. Vui lòng thử lại.',
@@ -649,10 +678,11 @@ const vi: Record<TranslationKey, string> = {
   'settings.defaultDaysPlaceholder': 'Mặc định {days} ngày',
   'settings.resetTitle': 'Đặt lại dữ liệu tủ bếp',
   'settings.resetConfirm':
-    'Xóa toàn bộ món ăn, hóa đơn và lịch sử dùng? Hãy xuất JSON trước nếu muốn sao lưu.',
+    'Xóa toàn bộ món ăn, hóa đơn và lịch sử dùng khỏi cả thiết bị này và bộ nhớ đám mây đã đồng bộ? Hãy xuất JSON trước nếu muốn sao lưu.',
   'settings.confirmClear': 'Xác nhận xóa hết',
   'settings.clearKitchen': 'Xóa sạch tủ bếp',
-  'settings.clearedMsg': 'Đã xóa toàn bộ món ăn, hóa đơn và lịch sử dùng.',
+  'settings.clearedMsg':
+    'Đã xóa toàn bộ món ăn, hóa đơn và lịch sử dùng khỏi thiết bị này và đám mây.',
   'settings.errInvalidJson': 'Tệp JSON không hợp lệ. Vui lòng xuất bản sao lưu mới.',
   'settings.errInvalidJsonShape': 'Tệp JSON không đúng định dạng sao lưu của FridgeKeeper.',
   'settings.errCsvEmpty': 'Tệp CSV cần có dòng tiêu đề và ít nhất một món.',
@@ -771,6 +801,28 @@ const vi: Record<TranslationKey, string> = {
     'Chưa cấu hình đăng nhập Firebase. Hãy điền các biến NEXT_PUBLIC_FIREBASE_* trên Vercel.',
   'auth.errServerNotConfigured':
     'Thiếu khóa phiên phía máy chủ. Hãy thêm biến AUTH_SESSION_SECRET trên Vercel rồi Redeploy.',
+
+  // Cloud sync & legacy migration
+  'sync.statusAria': 'Trạng thái đồng bộ đám mây',
+  'sync.syncing': 'Đang đồng bộ...',
+  'sync.synced': 'Đã đồng bộ đám mây',
+  'sync.syncedTime': 'Đã đồng bộ lúc {time}',
+  'sync.offline': 'Ngoại tuyến, đã lưu trên máy',
+  'sync.pending': 'Có thay đổi chờ đồng bộ',
+  'sync.error': 'Đồng bộ lỗi, đã lưu trên máy',
+  'sync.retry': 'Thử đồng bộ lại',
+  'sync.syncNow': 'Đồng bộ ngay',
+  'sync.legacyTitle': 'Phát hiện dữ liệu bếp cũ trên trình duyệt',
+  'sync.legacyConflictBody':
+    'Trình duyệt này có {localItems} món lưu cục bộ từ trước khi bật đồng bộ mây, trong khi tài khoản Google của bạn đã có {cloudItems} món trên mây. Hãy xuất tệp sao lưu JSON trước rồi chọn cách tiếp tục.',
+  'sync.legacyEmptyCloudBody':
+    'Trình duyệt này có {localItems} món lưu cục bộ từ trước khi bật đồng bộ mây. Bạn có thể xuất tệp sao lưu JSON trước, rồi tải lên tủ mây riêng hoặc bỏ dữ liệu cũ.',
+  'sync.legacyExportBtn': 'Xuất sao lưu JSON',
+  'sync.legacyExported': 'Đã xuất bản sao lưu',
+  'sync.legacyMergeBtn': 'Gộp với dữ liệu mây',
+  'sync.legacyUploadBtn': 'Tải lên đám mây',
+  'sync.legacyUseCloudBtn': 'Dùng dữ liệu trên mây',
+  'sync.legacyDiscardBtn': 'Bỏ dữ liệu cũ',
 
   // Error boundary
   'error.title': 'Đã xảy ra lỗi',

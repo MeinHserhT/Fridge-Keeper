@@ -104,6 +104,25 @@ export const VALID_SHELF_ZONES_BY_LOCATION: Record<StorageLocation, readonly She
   CABINET: ['cabinet_top', 'cabinet_mid', 'cabinet_bottom'],
 };
 
+export const MAX_USAGE_LOG_ENTRIES = 1000;
+
+export function createIdSuffix(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+  }
+  return Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+}
+
+export function generateUniqueId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${createIdSuffix()}`;
+}
+
+export function capUsageLog(entries: UsageLogEntry[]): UsageLogEntry[] {
+  return entries.length > MAX_USAGE_LOG_ENTRIES
+    ? entries.slice(0, MAX_USAGE_LOG_ENTRIES)
+    : entries;
+}
+
 export function createEmptyState(
   defaultCurrency: string = DEFAULT_CURRENCY
 ): FridgeKeeperState {
@@ -1238,7 +1257,7 @@ export function parseImportedJsonState(raw: string):
             : assignShelfZone(location, category);
 
         return {
-          id: String(item.id || `imp-${Date.now()}-${idx}`),
+          id: String(item.id || `imp-${Date.now()}-${idx}-${createIdSuffix()}`),
           receiptId: item.receiptId ? String(item.receiptId) : undefined,
           originalName,
           englishName,
@@ -1321,7 +1340,7 @@ export function parseImportedJsonState(raw: string):
               ? String(r.purchaseDate)
               : today;
             return {
-              id: String(r.id || `rcp-imp-${Date.now()}-${idx}`),
+              id: String(r.id || `rcp-imp-${Date.now()}-${idx}-${createIdSuffix()}`),
               storeName: String(r.storeName || 'Grocery Store').slice(0, 100),
               purchaseDate,
               currency: String(r.currency || settings.defaultCurrency).slice(0, 8).toUpperCase(),
@@ -1335,22 +1354,24 @@ export function parseImportedJsonState(raw: string):
           })
       : [];
 
-    const sanitizedUsageLog: UsageLogEntry[] = Array.isArray(parsed.usageLog)
-      ? parsed.usageLog
-          .filter(
-            (u): u is UsageLogEntry =>
-              Boolean(u && typeof u === 'object' && (u.itemName || u.itemId))
-          )
-          .map((u, idx) => ({
-            id: String(u.id || `use-imp-${Date.now()}-${idx}`),
-            itemId: String(u.itemId || `item-${idx}`),
-            itemName: String(u.itemName || 'Item').slice(0, 120),
-            amountUsed: roundQty(Math.max(0, Number(u.amountUsed) || 0)),
-            unit: VALID_UNITS.includes(u.unit) ? u.unit : 'pcs',
-            date: /^\d{4}-\d{2}-\d{2}$/.test(String(u.date)) ? String(u.date) : today,
-            timestamp: String(u.timestamp || nowIso),
-          }))
-      : [];
+    const sanitizedUsageLog: UsageLogEntry[] = capUsageLog(
+      Array.isArray(parsed.usageLog)
+        ? parsed.usageLog
+            .filter(
+              (u): u is UsageLogEntry =>
+                Boolean(u && typeof u === 'object' && (u.itemName || u.itemId))
+            )
+            .map((u, idx) => ({
+              id: String(u.id || `use-imp-${Date.now()}-${idx}-${createIdSuffix()}`),
+              itemId: String(u.itemId || `item-${idx}`),
+              itemName: String(u.itemName || 'Item').slice(0, 120),
+              amountUsed: roundQty(Math.max(0, Number(u.amountUsed) || 0)),
+              unit: VALID_UNITS.includes(u.unit) ? u.unit : 'pcs',
+              date: /^\d{4}-\d{2}-\d{2}$/.test(String(u.date)) ? String(u.date) : today,
+              timestamp: String(u.timestamp || nowIso),
+            }))
+        : []
+    );
 
     const sanitizedManualShopping = Array.isArray(parsed.manualShoppingList)
       ? parsed.manualShoppingList
@@ -1358,7 +1379,7 @@ export function parseImportedJsonState(raw: string):
             Boolean(m && typeof m === 'object' && typeof m.name === 'string' && m.name.trim())
           )
           .map((m, idx) => ({
-            id: String(m.id || `man-imp-${Date.now()}-${idx}`),
+            id: String(m.id || `man-imp-${Date.now()}-${idx}-${createIdSuffix()}`),
             name: m.name.trim().slice(0, 120),
             quantityLabel: String(m.quantityLabel || '1 pcs').slice(0, 40),
             checked: Boolean(m.checked),
@@ -1539,7 +1560,7 @@ export function parseImportedCsvItems(
     );
 
     items.push({
-      id: `csv-${Date.now()}-${i}`,
+      id: `csv-${Date.now()}-${i}-${createIdSuffix()}`,
       originalName: originalName.slice(0, 120),
       englishName: englishName.slice(0, 120),
       vietnameseName: vietnameseRaw ? vietnameseRaw.slice(0, 120) : undefined,
@@ -1577,7 +1598,7 @@ export function createInventoryFromDraft(
     detectedLanguage: string;
     items: ParsedReceiptLine[];
   },
-  idPrefix: string = `rcp-${Date.now()}`
+  idPrefix: string = generateUniqueId('rcp')
 ): { receipt: ReceiptRecord; newItems: InventoryItem[] } {
   const nowIso = new Date().toISOString();
   const receiptId = idPrefix;
@@ -1739,7 +1760,7 @@ export function normalizeParsedReceiptDraft(
     );
 
     normalizedItems.push({
-      id: `ocr-${Date.now()}-${idx}`,
+      id: `ocr-${Date.now()}-${idx}-${createIdSuffix()}`,
       originalName,
       englishName,
       vietnameseName: rawVie,
@@ -1865,7 +1886,7 @@ export function mergeDraftIntoInventory(
   draft: ParsedReceiptDraft,
   idPrefix: string = `item-${Date.now()}`
 ): MergeDraftResult {
-  const randSuffix = Math.random().toString(36).slice(2, 6);
+  const randSuffix = createIdSuffix();
   const receiptId = `rcp-${Date.now()}-${randSuffix}`;
   const nowIso = new Date().toISOString();
   const storeName = draft.storeName.trim() || 'Grocery Store';

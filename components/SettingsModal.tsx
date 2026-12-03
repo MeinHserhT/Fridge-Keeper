@@ -205,11 +205,14 @@ export default function SettingsModal({
 
         {userEmail && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-0.5">
               <p className="text-xs font-medium text-slate-600">
                 {t(locale, 'settings.signedInAs')}
               </p>
               <p className="text-sm font-semibold text-slate-900 truncate">{userEmail}</p>
+              <p className="text-xs text-slate-600">
+                {t(locale, 'settings.accountIsolationNote')}
+              </p>
             </div>
             {onSignOut && (
               <button
@@ -224,7 +227,7 @@ export default function SettingsModal({
                     setSigningOut(false);
                   }
                 }}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                 {signingOut ? t(locale, 'settings.signingOut') : t(locale, 'settings.signOut')}

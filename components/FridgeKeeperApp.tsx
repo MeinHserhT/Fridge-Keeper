@@ -1,13 +1,17 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import {
   AlertTriangle,
   BarChart3,
   Clock,
+  Cloud,
+  CloudOff,
+  Download,
   Hand,
   History,
+  RefreshCw,
   Refrigerator,
   ScanLine,
   Search,
@@ -29,10 +33,12 @@ import {
   applyQuantityChange,
   assignShelfZone,
   buildAutoShoppingList,
+  capUsageLog,
   computeSpendingInsights,
-  createEmptyState,
+  exportStateToJson,
   formatFeedbackDelta,
   formatQuantityBadge,
+  generateUniqueId,
   getDefaultTapUseAmount,
   getDisplayItemName,
   getItemAlertStatus,
@@ -40,7 +46,8 @@ import {
   mergeDraftIntoInventory,
   roundQty,
 } from '@/lib/inventory-logic';
-import { loadFridgeKeeperState, saveFridgeKeeperState } from '@/lib/storage';
+import { hasKitchenUserData } from '@/lib/storage';
+import { useKitchenSync } from '@/hooks/use-kitchen-sync';
 import {
   getCategoryLabel,
   getInitialLocale,
@@ -60,11 +67,39 @@ import type { FeedbackPopData } from './FeedbackPop';
 const ReceiptScannerModal = dynamic(() => import('./ReceiptScannerModal'), { ssr: false });
 const SettingsModal = dynamic(() => import('./SettingsModal'), { ssr: false });
 
+interface AuthenticatedAppUser {
+  email: string;
+  name: string;
+  uid: string;
+}
+
 interface AuthState {
   status: 'checking' | 'authenticated' | 'unauthenticated' | 'forbidden';
-  user: { email: string; name: string } | null;
+  user: AuthenticatedAppUser | null;
   deniedEmail?: string | null;
   authErrorCode?: string | null;
+}
+
+function formatSyncTime(iso: string | null, locale: Locale): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function downloadJsonFile(content: string, filename: string): void {
+  const blob = new Blob([content], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 export default function FridgeKeeperApp() {
@@ -73,12 +108,7 @@ export default function FridgeKeeperApp() {
     status: 'checking',
     user: null,
   });
-  const [state, setState] = useState<FridgeKeeperState>(() => createEmptyState());
-  const [hydrated, setHydrated] = useState(false);
-  const [storageWarningKey, setStorageWarningKey] = useState<
-    'kitchen.corruptBackupWarning' | 'kitchen.saveFailedWarning' | null
-  >(null);
-  const lastLoadedRef = useRef<FridgeKeeperState | null>(null);
+  const [legacyExported, setLegacyExported] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('kitchen');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -108,65 +138,93 @@ export default function FridgeKeeperApp() {
     }
   };
 
-  useEffect(() => {
-    let active = true;
-    const urlError = new URLSearchParams(window.location.search).get('error');
-
-    fetch('/api/auth/me', { cache: 'no-store' })
-      .then(async (res) => {
-        const data = (await res.json().catch(() => ({}))) as {
-          authenticated?: boolean;
-          user?: { email: string; name: string };
-          reason?: string;
-          email?: string;
-        };
-        if (!active) return;
-        if (res.ok && data.authenticated && data.user) {
-          setAuth({ status: 'authenticated', user: data.user });
-          return;
-        }
-        if (res.status === 403 || data.reason === 'forbidden') {
-          setAuth({
-            status: 'forbidden',
-            user: null,
-            deniedEmail: data.email ?? null,
-            authErrorCode: urlError,
-          });
-          return;
-        }
+  const fetchAuthMe = useCallback(async (urlError: string | null = null) => {
+    try {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      const data = (await res.json().catch(() => ({}))) as {
+        authenticated?: boolean;
+        user?: { email: string; name: string; uid?: string };
+        reason?: string;
+        email?: string;
+      };
+      if (res.ok && data.authenticated && data.user && data.user.uid) {
         setAuth({
-          status: 'unauthenticated',
+          status: 'authenticated',
+          user: {
+            email: data.user.email,
+            name: data.user.name,
+            uid: data.user.uid,
+          },
+        });
+        return;
+      }
+      if (res.status === 403 || data.reason === 'forbidden') {
+        setAuth({
+          status: 'forbidden',
           user: null,
+          deniedEmail: data.email ?? null,
           authErrorCode: urlError,
         });
-      })
-      .catch(() => {
-        if (!active) return;
-        setAuth({
-          status: 'unauthenticated',
-          user: null,
-          authErrorCode: urlError,
-        });
+        return;
+      }
+      setAuth({
+        status: 'unauthenticated',
+        user: null,
+        authErrorCode: urlError,
       });
+    } catch {
+      setAuth({
+        status: 'unauthenticated',
+        user: null,
+        authErrorCode: urlError,
+      });
+    }
+  }, []);
 
+  const handleAuthRevoked = useCallback((statusCode: 401 | 403) => {
+    setSettingsOpen(false);
+    setScannerOpen(false);
+    setSelectedItemId(null);
+    setAuth((prev) => ({
+      status: statusCode === 403 ? 'forbidden' : 'unauthenticated',
+      user: null,
+      deniedEmail: statusCode === 403 ? (prev.user?.email ?? null) : null,
+    }));
+  }, []);
+
+  const authenticatedUid =
+    auth.status === 'authenticated' && auth.user?.uid ? auth.user.uid : null;
+
+  const {
+    state,
+    hydrated,
+    syncStatus,
+    lastSyncedAt,
+    storageWarningKey,
+    clearStorageWarning,
+    legacyPrompt,
+    updateState: setState,
+    triggerSyncNow,
+    resolveLegacyMergeOrUpload,
+    resolveLegacyUseCloudOrDiscard,
+    clearLocalForSignOut,
+  } = useKitchenSync({
+    uid: authenticatedUid,
+    onAuthRevoked: handleAuthRevoked,
+  });
+
+  useEffect(() => {
+    const urlError = new URLSearchParams(window.location.search).get('error');
     const timer = window.setTimeout(() => {
       const initialLocale = getInitialLocale();
       setLocale(initialLocale);
       document.documentElement.lang = initialLocale;
-
-      const loaded = loadFridgeKeeperState();
-      lastLoadedRef.current = loaded.state;
-      setState(loaded.state);
-      if (loaded.corruptBackedUp) {
-        setStorageWarningKey('kitchen.corruptBackupWarning');
-      }
-      setHydrated(true);
+      void fetchAuthMe(urlError);
     }, 0);
     return () => {
-      active = false;
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [fetchAuthMe]);
 
   useEffect(() => {
     const refreshToday = () => {
@@ -183,19 +241,6 @@ export default function FridgeKeeperApp() {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    if (lastLoadedRef.current === state) return;
-    lastLoadedRef.current = state;
-    const saved = saveFridgeKeeperState(state);
-    if (!saved) {
-      const timer = window.setTimeout(() => {
-        setStorageWarningKey('kitchen.saveFailedWarning');
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-  }, [state, hydrated]);
 
   const selectedItem = useMemo(
     () => state.items.find((i) => i.id === selectedItemId) ?? null,
@@ -333,7 +378,7 @@ export default function FridgeKeeperApp() {
     const { nextQuantity, actualUsed } = applyQuantityChange(target, delta, effectiveUnit);
     const addedAmount = roundQty(nextQuantity - target.quantity);
 
-    const logEntryId = `use-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const logEntryId = generateUniqueId('use');
     const newEntry =
       actualUsed > 0
         ? {
@@ -358,7 +403,7 @@ export default function FridgeKeeperApp() {
             }
           : i
       ),
-      usageLog: newEntry ? [newEntry, ...prev.usageLog] : prev.usageLog,
+      usageLog: newEntry ? capUsageLog([newEntry, ...prev.usageLog]) : prev.usageLog,
       checkedAutoShoppingIds:
         nextQuantity > 0
           ? prev.checkedAutoShoppingIds.filter((id) => id !== itemId)
@@ -534,6 +579,8 @@ export default function FridgeKeeperApp() {
 
   const handleSignOut = async () => {
     await triggerSignOut();
+    clearLocalForSignOut();
+    setLegacyExported(false);
     setSettingsOpen(false);
     setScannerOpen(false);
     setSelectedItemId(null);
@@ -548,7 +595,22 @@ export default function FridgeKeeperApp() {
         onChangeLocale={handleChangeLocale}
         deniedEmail={auth.deniedEmail}
         authErrorCode={auth.authErrorCode}
-        onSignedIn={(user) => setAuth({ status: 'authenticated', user })}
+        onSignedIn={(signedInUser) => {
+          const maybeWithUid = signedInUser as { email: string; name: string; uid?: string };
+          if (maybeWithUid.uid) {
+            setAuth({
+              status: 'authenticated',
+              user: {
+                email: maybeWithUid.email,
+                name: maybeWithUid.name,
+                uid: maybeWithUid.uid,
+              },
+            });
+          } else {
+            setAuth({ status: 'checking', user: null });
+            void fetchAuthMe();
+          }
+        }}
         onForbidden={(email) =>
           setAuth({ status: 'forbidden', user: null, deniedEmail: email })
         }
@@ -578,6 +640,24 @@ export default function FridgeKeeperApp() {
 
   const hasActiveFilter = stockFilter !== 'all' || searchQuery.trim().length > 0;
   const lowOrEmptyCount = alertSummary.low + alertSummary.empty;
+  const formattedSyncTime = formatSyncTime(lastSyncedAt, locale);
+  const syncStatusLabel =
+    syncStatus === 'syncing'
+      ? t(locale, 'sync.syncing')
+      : syncStatus === 'offline'
+        ? t(locale, 'sync.offline')
+        : syncStatus === 'error'
+          ? t(locale, 'sync.error')
+          : syncStatus === 'pending'
+            ? t(locale, 'sync.pending')
+            : formattedSyncTime
+              ? t(locale, 'sync.syncedTime', { time: formattedSyncTime })
+              : t(locale, 'sync.synced');
+  const syncNeedsRetry =
+    syncStatus === 'error' || syncStatus === 'offline' || syncStatus === 'pending';
+  const legacyHasCloudData = Boolean(
+    legacyPrompt?.cloudState && hasKitchenUserData(legacyPrompt.cloudState)
+  );
 
   return (
     <MotionConfig reducedMotion="user">
@@ -648,13 +728,128 @@ export default function FridgeKeeperApp() {
               </div>
               <button
                 type="button"
-                onClick={() => setStorageWarningKey(null)}
-                className="min-h-[44px] px-2 text-xs font-semibold text-red-800 hover:text-red-950 whitespace-nowrap"
+                onClick={clearStorageWarning}
+                className="min-h-[44px] px-2 text-xs font-semibold text-red-800 hover:text-red-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700 rounded-md whitespace-nowrap"
               >
                 {t(locale, 'common.dismiss')}
               </button>
             </div>
           )}
+
+          {legacyPrompt && (
+            <section
+              role="alert"
+              aria-labelledby="legacy-sync-title"
+              className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-amber-950 space-y-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  className="w-4 h-4 text-amber-800 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="space-y-1 min-w-0">
+                  <h2 id="legacy-sync-title" className="text-sm font-bold text-amber-950">
+                    {t(locale, 'sync.legacyTitle')}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-amber-950">
+                    {legacyHasCloudData
+                      ? t(locale, 'sync.legacyConflictBody', {
+                          localItems: legacyPrompt.localState.items.length,
+                          cloudItems: legacyPrompt.cloudState?.items.length ?? 0,
+                        })
+                      : t(locale, 'sync.legacyEmptyCloudBody', {
+                          localItems: legacyPrompt.localState.items.length,
+                        })}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadJsonFile(
+                      exportStateToJson(legacyPrompt.localState),
+                      `fridgekeeper-local-backup-${todayIso}.json`
+                    );
+                    setLegacyExported(true);
+                  }}
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-amber-400 bg-white text-amber-950 hover:bg-amber-100 active:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  {legacyExported
+                    ? t(locale, 'sync.legacyExported')
+                    : t(locale, 'sync.legacyExportBtn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLegacyExported(false);
+                    resolveLegacyMergeOrUpload();
+                  }}
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 active:bg-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 transition-colors"
+                >
+                  {legacyHasCloudData
+                    ? t(locale, 'sync.legacyMergeBtn')
+                    : t(locale, 'sync.legacyUploadBtn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLegacyExported(false);
+                    resolveLegacyUseCloudOrDiscard();
+                  }}
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 active:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 transition-colors"
+                >
+                  {legacyHasCloudData
+                    ? t(locale, 'sync.legacyUseCloudBtn')
+                    : t(locale, 'sync.legacyDiscardBtn')}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Calm Cloud Sync Status Strip (consistent height, zero glowing/pulsing dots) */}
+          <div
+            aria-label={t(locale, 'sync.statusAria')}
+            className={`min-h-[44px] flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-1 text-xs ${
+              syncStatus === 'error'
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : syncStatus === 'offline' || syncStatus === 'pending'
+                  ? 'bg-amber-50 border-amber-200 text-amber-950'
+                  : 'bg-white border-slate-200 text-slate-700'
+            }`}
+          >
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 min-w-0 font-medium"
+            >
+              {syncStatus === 'error' ? (
+                <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" aria-hidden="true" />
+              ) : syncStatus === 'offline' ? (
+                <CloudOff className="w-4 h-4 text-amber-800 shrink-0" aria-hidden="true" />
+              ) : syncStatus === 'syncing' ? (
+                <RefreshCw className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
+              ) : (
+                <Cloud className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">{syncStatusLabel}</span>
+            </div>
+            <button
+              type="button"
+              disabled={syncStatus === 'syncing'}
+              onClick={triggerSyncNow}
+              className={`min-h-[44px] px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 disabled:opacity-50 ${
+                syncStatus === 'error'
+                  ? 'border-red-300 bg-white text-red-900 hover:bg-red-100 active:bg-red-200'
+                  : syncStatus === 'offline' || syncStatus === 'pending'
+                    ? 'border-amber-300 bg-white text-amber-950 hover:bg-amber-100 active:bg-amber-200'
+                    : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 active:bg-slate-200'
+              }`}
+            >
+              {syncNeedsRetry ? t(locale, 'sync.retry') : t(locale, 'sync.syncNow')}
+            </button>
+          </div>
 
           {activeTab === 'kitchen' && (
             <>
@@ -887,7 +1082,7 @@ export default function FridgeKeeperApp() {
                 setState((prev) => ({
                   ...prev,
                   manualShoppingList: [
-                    { id: `man-${Date.now()}`, name, quantityLabel, checked: false },
+                    { id: generateUniqueId('man'), name, quantityLabel, checked: false },
                     ...prev.manualShoppingList,
                   ],
                 }))
@@ -1008,13 +1203,10 @@ export default function FridgeKeeperApp() {
             existingReceipts={state.receipts}
             onClose={() => setScannerOpen(false)}
             onConfirmReceipt={handleConfirmReceipt}
-            onAuthRequired={(code) =>
-              setAuth({
-                status: code === 403 ? 'forbidden' : 'unauthenticated',
-                user: null,
-                deniedEmail: auth.user?.email ?? null,
-              })
-            }
+            onAuthRequired={(code) => {
+              clearLocalForSignOut();
+              handleAuthRevoked(code === 403 ? 403 : 401);
+            }}
           />
         )}
 
