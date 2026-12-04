@@ -11,7 +11,6 @@ bun install
 bun run dev        # Chạy máy chủ phát triển
 bun run lint       # Kiểm tra ESLint
 bun run typecheck  # Kiểm tra kiểu TypeScript
-bun test           # Chạy unit test
 bun run build      # Build bản production
 ```
 
