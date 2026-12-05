@@ -129,14 +129,22 @@ export default function VisualKitchen({
     const openTooltipBelow = item.shelfZone === 'freezer';
     const alignTooltipRight = item.location === 'CABINET' || item.shelfZone === 'fridge_door';
 
+    const tooltipOrigin = openTooltipBelow
+      ? alignTooltipRight
+        ? 'origin-top-right'
+        : 'origin-top-left'
+      : alignTooltipRight
+        ? 'origin-bottom-right'
+        : 'origin-bottom-left';
+
     return (
       <motion.div
         key={item.id}
         layout
         layoutDependency={`${mobilePane}:${item.id}:${item.shelfZone}`}
-        initial={isNew ? { opacity: 0, y: -26, scale: 0.78 } : false}
+        initial={isNew ? { opacity: 0, y: -12, scale: 0.95 } : false}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         className="relative group"
       >
         <div
@@ -154,26 +162,30 @@ export default function VisualKitchen({
               name: displayName,
               qty: badgeText,
             })}
-            className={`relative flex flex-col items-center justify-end rounded-xl transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 select-none ${
+            className={`relative flex flex-col items-center justify-end rounded-[var(--radius-inner)] transition-[transform,background-color,box-shadow,opacity] duration-150 ease-[var(--ease-out-smooth)] ui-ease active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none ${
               compact
-                ? 'w-[84px] min-h-[84px] px-1 pt-4 pb-1.5'
-                : 'w-[96px] min-h-[96px] px-1.5 pt-4 pb-1.5'
+                ? 'w-[88px] min-h-[92px] px-1.5 pt-6 pb-1.5'
+                : 'w-[96px] min-h-[100px] px-1.5 pt-6 pb-2'
             } ${
               alert.isDepleted
-                ? 'opacity-55 grayscale hover:opacity-80 bg-white/60'
+                ? 'opacity-55 grayscale hover:opacity-80 bg-white/65'
                 : useTodayMode
-                  ? 'hover:-translate-y-1 active:scale-95 hover:bg-teal-50/90 ring-1 ring-teal-500/30 bg-white/80'
-                  : 'hover:-translate-y-1 hover:bg-white/90 bg-white/60'
-            } ${isNew ? 'ring-2 ring-teal-500 shadow-md bg-teal-50/80' : ''}`}
+                  ? 'hover:-translate-y-0.5 hover:bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]/35 bg-white/85'
+                  : 'hover:-translate-y-0.5 hover:bg-white/95 bg-white/70'
+            } ${
+              isNew
+                ? 'ring-2 ring-[var(--accent)] shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)] bg-[var(--accent-soft)]'
+                : ''
+            }`}
           >
             {/* Quantity Badge */}
             <span
-              className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums leading-none border ${
+              className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-[5px] text-xs font-bold tabular-nums leading-none border ${
                 alert.isDepleted
                   ? 'bg-slate-200 text-slate-700 border-slate-300'
                   : alert.isLowStock
-                    ? 'bg-amber-100 text-amber-900 border-amber-300'
-                    : 'bg-slate-900 text-white border-slate-900'
+                    ? 'bg-amber-100 text-amber-950 border-amber-300'
+                    : 'bg-[var(--text-primary)] text-white border-[var(--text-primary)]'
               }`}
             >
               {badgeText}
@@ -187,16 +199,16 @@ export default function VisualKitchen({
                     ? t(locale, 'vk.pastShelfLifeTitle')
                     : t(locale, 'vk.estDaysLeftTitle', { days: alert.daysUntilExpiry })
                 }
-                className={`absolute top-1 left-1 w-4 h-4 rounded-full flex items-center justify-center ${
+                className={`absolute top-1 left-1 w-[18px] h-[18px] rounded-full flex items-center justify-center ${
                   alert.expiryStatus === 'expired'
                     ? 'bg-red-600 text-white'
-                    : 'bg-amber-400 text-slate-900'
+                    : 'bg-amber-400 text-[var(--text-primary)]'
                 }`}
               >
                 {alert.expiryStatus === 'expired' ? (
-                  <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" />
+                  <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                 ) : (
-                  <Clock className="w-2.5 h-2.5" aria-hidden="true" />
+                  <Clock className="w-3 h-3" aria-hidden="true" />
                 )}
               </span>
             )}
@@ -206,11 +218,11 @@ export default function VisualKitchen({
               iconKey={item.iconKey}
               emoji={item.emoji}
               mode={iconStyle}
-              size={compact ? 36 : 42}
+              size={compact ? 34 : 40}
             />
 
             {/* Compact 2-line item name */}
-            <span className="mt-1 w-full text-[10.5px] font-semibold text-slate-900 leading-tight line-clamp-2 text-center">
+            <span className="mt-1 w-full text-xs font-semibold text-[var(--text-primary)] leading-snug line-clamp-2 text-center">
               {displayName}
             </span>
           </button>
@@ -219,18 +231,20 @@ export default function VisualKitchen({
         {/* Floating "+1" / "-200g" Feedback Pop */}
         <FeedbackPop feedback={feedback} />
 
-        {/* Desktop Hover/Focus Detail Tooltip via CSS (zero React re-renders on hover) */}
+        {/* Desktop Hover/Focus Detail Tooltip via CSS (zero React re-renders, smooth GPU reveal) */}
         <div
           role="tooltip"
-          className={`hidden lg:group-hover:block lg:group-focus-within:block pointer-events-none absolute z-40 w-56 rounded-xl bg-slate-900 text-white p-3 shadow-xl border border-slate-700 text-left ${
-            openTooltipBelow ? 'top-full mt-2' : 'bottom-full mb-2'
-          } ${alignTooltipRight ? 'right-0' : 'left-0'}`}
+          className={`hidden lg:block pointer-events-none absolute z-40 w-64 rounded-[12px] bg-[var(--text-primary)] text-white p-3 shadow-[0_14px_30px_-8px_rgba(15,23,42,0.35)] border border-slate-700 text-left opacity-0 invisible scale-[0.97] ${
+            openTooltipBelow ? 'top-full mt-2 -translate-y-1' : 'bottom-full mb-2 translate-y-1'
+          } ${
+            alignTooltipRight ? 'right-0' : 'left-0'
+          } ${tooltipOrigin} transition-[opacity,transform,visibility] duration-200 ease-[var(--ease-out-smooth)] ui-ease lg:group-hover:opacity-100 lg:group-hover:visible lg:group-hover:translate-y-0 lg:group-hover:scale-100 lg:group-focus-within:opacity-100 lg:group-focus-within:visible lg:group-focus-within:translate-y-0 lg:group-focus-within:scale-100`}
         >
-          <p className="text-xs font-bold leading-snug">{displayName}</p>
+          <p className="text-[13px] font-bold leading-snug text-white">{displayName}</p>
           {isTranslated && (
-            <p className="text-[11px] text-slate-300 truncate">{item.originalName}</p>
+            <p className="text-[13px] text-slate-300 truncate mt-0.5">{item.originalName}</p>
           )}
-          <div className="mt-2 pt-2 border-t border-slate-700/80 grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-slate-200">
+          <div className="mt-2 pt-2 border-t border-slate-700/80 grid grid-cols-2 gap-x-2 gap-y-1 text-[13px] tabular-nums text-slate-200">
             <span>{t(locale, 'vk.tooltipLeft', { qty: badgeText })}</span>
             <span>{formatMoney(item.lineTotal, item.currency)}</span>
             <span>{t(locale, 'vk.tooltipBought', { date: item.purchaseDate })}</span>
@@ -241,7 +255,7 @@ export default function VisualKitchen({
             </span>
           </div>
           {!alert.isDepleted && alert.expiryStatus !== 'fresh' && (
-            <p className="mt-1.5 text-[11px] font-medium text-amber-300">
+            <p className="mt-1.5 text-[13px] font-medium text-amber-300">
               {alert.expiryStatus === 'expired'
                 ? t(locale, 'vk.tooltipExpired', { days: Math.abs(alert.daysUntilExpiry) })
                 : t(locale, 'vk.estDaysLeftTitle', { days: alert.daysUntilExpiry })}
@@ -254,8 +268,8 @@ export default function VisualKitchen({
 
   const renderEmptyShelfHint = (text: string, onWood = false) => (
     <p
-      className={`text-xs italic py-4 px-2 select-none ${
-        onWood ? 'text-[#5C3A21]' : 'text-slate-600'
+      className={`text-[13px] py-4 px-2 select-none ${
+        onWood ? 'text-[#6B3F1B]' : 'text-[var(--text-secondary)]'
       }`}
     >
       {text}
@@ -272,46 +286,50 @@ export default function VisualKitchen({
         <section
           aria-label={t(locale, 'vk.fridgeAria')}
           data-testid="visual-fridge"
-          className={`${showCabinet ? 'lg:col-span-7' : 'lg:col-span-12'} flex flex-col`}
+          className={`${showCabinet ? 'lg:col-span-7' : 'lg:col-span-12'} min-w-0 flex flex-col`}
         >
-          <div className="flex items-center justify-between mb-2.5 px-1">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">{t(locale, 'vk.fridgeTitle')}</h2>
-              <p className="hidden lg:block text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 px-1">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                {t(locale, 'vk.fridgeTitle')}
+              </h2>
+              <p className="hidden lg:block text-[13px] text-[var(--text-secondary)] tabular-nums">
                 {t(locale, 'vk.fridgeSub', { count: fridgeCount })}
               </p>
-              <p className="lg:hidden text-xs text-slate-600">
+              <p className="lg:hidden text-[13px] text-[var(--text-secondary)] tabular-nums">
                 {t(locale, 'vk.fridgeSubTouch', { count: fridgeCount })}
               </p>
             </div>
             {useTodayMode && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800">
-                <Hand className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--accent-ink)]">
+                <Hand className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
                 {t(locale, 'vk.tapToLog')}
               </span>
             )}
           </div>
 
-          <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-0">
+          <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-0 min-w-0">
             {/* MAIN FRIDGE BODY (no overflow-hidden so hover tooltips are never clipped) */}
-            <div className="sm:col-span-8 bg-[#F8FAFC] border-[3px] border-slate-800 rounded-t-[26px] rounded-b-[20px] sm:rounded-tr-none sm:rounded-br-none shadow-[0_10px_0_#CBD5E1] flex flex-col">
+            <div className="sm:col-span-8 min-w-0 bg-[#F8FAFC] border-[3px] border-slate-800 rounded-t-[24px] rounded-b-[20px] sm:rounded-tr-none sm:rounded-br-none shadow-[0_12px_28px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(15,23,42,0.08)] flex flex-col">
               {/* TOP FREEZER COMPARTMENT */}
               <div
                 onDragOver={(e) => handleDragOverZone(e, 'freezer')}
                 onDragLeave={(e) => handleDragLeaveZone(e, 'freezer')}
                 onDrop={(e) => handleDropZone(e, 'FREEZER', 'freezer')}
                 data-testid="zone-freezer"
-                className={`bg-gradient-to-b from-[#DCEFFE] to-[#EAF5FF] border-b-[3px] border-slate-800 rounded-t-[23px] sm:rounded-tr-none p-3.5 transition-colors ${
-                  dragOverZone === 'freezer' ? 'ring-4 ring-inset ring-teal-500 bg-teal-50' : ''
+                className={`bg-gradient-to-b from-[#DCEFFE] to-[#EAF5FF] border-b-[3px] border-slate-800 rounded-t-[21px] sm:rounded-tr-none p-3 transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out-smooth)] ui-ease ${
+                  dragOverZone === 'freezer'
+                    ? 'ring-4 ring-inset ring-[var(--accent)] bg-[var(--accent-soft)]'
+                    : ''
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
-                    <Snowflake className="w-3.5 h-3.5 text-sky-700" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-bold text-sky-900">
+                    <Snowflake className="w-4 h-4 text-sky-800" aria-hidden="true" />
                     {t(locale, 'vk.freezer')}
                   </span>
                 </div>
-                <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-300/90">
+                <div className="min-h-[100px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-300/90">
                   {itemsByZone.freezer.length > 0
                     ? itemsByZone.freezer.map((item) => renderShelfTile(item))
                     : renderEmptyShelfHint(t(locale, 'vk.freezerHint'))}
@@ -319,10 +337,10 @@ export default function VisualKitchen({
               </div>
 
               {/* MAIN FRIDGE COMPARTMENT */}
-              <div className="flex-1 bg-gradient-to-b from-[#F3FAFF] to-[#FFFFFF] rounded-b-[17px] sm:rounded-br-none p-3.5 flex flex-col justify-between gap-3">
-                <div className="flex items-center justify-between">
+              <div className="flex-1 bg-gradient-to-b from-[#F3FAFF] to-[#FFFFFF] rounded-b-[17px] sm:rounded-br-none p-3 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
                   <div className="h-1.5 w-24 rounded-full bg-sky-200/90" aria-hidden="true" />
-                  <span className="text-[11px] font-semibold text-slate-600">
+                  <span className="text-[13px] font-semibold text-[var(--text-secondary)]">
                     {t(locale, 'vk.fridgeHeader')}
                   </span>
                 </div>
@@ -333,14 +351,16 @@ export default function VisualKitchen({
                   onDragLeave={(e) => handleDragLeaveZone(e, 'fridge_top')}
                   onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_top')}
                   data-testid="zone-fridge-top"
-                  className={`rounded-lg p-1.5 transition-colors ${
-                    dragOverZone === 'fridge_top' ? 'ring-2 ring-teal-500 bg-teal-50/70' : ''
+                  className={`rounded-[10px] p-1.5 transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out-smooth)] ui-ease ${
+                    dragOverZone === 'fridge_top'
+                      ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]/80'
+                      : ''
                   }`}
                 >
-                  <p className="text-[11px] font-semibold text-slate-600 mb-1">
+                  <p className="text-[13px] font-semibold text-[var(--text-secondary)] mb-1.5">
                     {t(locale, 'vk.shelfTop')}
                   </p>
-                  <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_0_rgba(14,165,233,0.12)]">
+                  <div className="min-h-[100px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_6px_-2px_rgba(14,165,233,0.14)]">
                     {itemsByZone.fridge_top.length > 0
                       ? itemsByZone.fridge_top.map((item) => renderShelfTile(item))
                       : renderEmptyShelfHint(t(locale, 'vk.shelfTopHint'))}
@@ -353,14 +373,16 @@ export default function VisualKitchen({
                   onDragLeave={(e) => handleDragLeaveZone(e, 'fridge_mid')}
                   onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_mid')}
                   data-testid="zone-fridge-mid"
-                  className={`rounded-lg p-1.5 transition-colors ${
-                    dragOverZone === 'fridge_mid' ? 'ring-2 ring-teal-500 bg-teal-50/70' : ''
+                  className={`rounded-[10px] p-1.5 transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out-smooth)] ui-ease ${
+                    dragOverZone === 'fridge_mid'
+                      ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]/80'
+                      : ''
                   }`}
                 >
-                  <p className="text-[11px] font-semibold text-slate-600 mb-1">
+                  <p className="text-[13px] font-semibold text-[var(--text-secondary)] mb-1.5">
                     {t(locale, 'vk.shelfMid')}
                   </p>
-                  <div className="min-h-[96px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_0_rgba(14,165,233,0.12)]">
+                  <div className="min-h-[100px] flex flex-wrap items-end gap-2 pb-2 border-b-[4px] border-sky-200 shadow-[0_3px_6px_-2px_rgba(14,165,233,0.14)]">
                     {itemsByZone.fridge_mid.length > 0
                       ? itemsByZone.fridge_mid.map((item) => renderShelfTile(item))
                       : renderEmptyShelfHint(t(locale, 'vk.shelfMidHint'))}
@@ -373,17 +395,19 @@ export default function VisualKitchen({
                   onDragLeave={(e) => handleDragLeaveZone(e, 'fridge_crisper')}
                   onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_crisper')}
                   data-testid="zone-fridge-crisper"
-                  className={`rounded-xl bg-emerald-50/75 border-2 border-emerald-200 p-2.5 transition-colors ${
-                    dragOverZone === 'fridge_crisper' ? 'ring-2 ring-teal-500 bg-emerald-100/80' : ''
+                  className={`rounded-[10px] bg-emerald-50/80 border-2 border-emerald-200 p-2.5 transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out-smooth)] ui-ease ${
+                    dragOverZone === 'fridge_crisper'
+                      ? 'ring-2 ring-[var(--accent)] bg-emerald-100/80'
+                      : ''
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
-                    <p className="text-[11px] font-semibold text-emerald-900">
+                    <p className="text-[13px] font-semibold text-emerald-950">
                       {t(locale, 'vk.shelfCrisper')}
                     </p>
                     <div className="w-10 h-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
                   </div>
-                  <div className="min-h-[96px] flex flex-wrap items-end gap-2">
+                  <div className="min-h-[100px] flex flex-wrap items-end gap-2">
                     {itemsByZone.fridge_crisper.length > 0
                       ? itemsByZone.fridge_crisper.map((item) => renderShelfTile(item))
                       : renderEmptyShelfHint(t(locale, 'vk.shelfCrisperHint'))}
@@ -398,13 +422,19 @@ export default function VisualKitchen({
               onDragLeave={(e) => handleDragLeaveZone(e, 'fridge_door')}
               onDrop={(e) => handleDropZone(e, 'FRIDGE', 'fridge_door')}
               data-testid="zone-fridge-door"
-              className={`sm:col-span-4 mt-3 sm:mt-0 bg-[#EEF6FB] border-[3px] sm:border-l-0 border-slate-800 rounded-[20px] sm:rounded-l-none sm:rounded-r-[24px] shadow-[0_10px_0_#CBD5E1] p-3 flex flex-col justify-between gap-3 transition-colors ${
-                dragOverZone === 'fridge_door' ? 'ring-4 ring-inset ring-teal-500 bg-teal-50' : ''
+              className={`sm:col-span-4 min-w-0 mt-3 sm:mt-0 bg-[#EEF6FB] border-[3px] sm:border-l-0 border-slate-800 rounded-[20px] sm:rounded-l-none sm:rounded-r-[24px] shadow-[0_12px_28px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(15,23,42,0.08)] p-3 flex flex-col justify-between gap-3 transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out-smooth)] ui-ease ${
+                dragOverZone === 'fridge_door'
+                  ? 'ring-4 ring-inset ring-[var(--accent)] bg-[var(--accent-soft)]'
+                  : ''
               }`}
             >
-              <div className="flex items-center justify-between border-b border-slate-300/80 pb-2">
-                <span className="text-xs font-bold text-slate-800">{t(locale, 'vk.openDoor')}</span>
-                <span className="text-[11px] text-slate-600">{t(locale, 'vk.doorSub')}</span>
+              <div className="flex items-center justify-between gap-2 border-b border-slate-300/80 pb-2">
+                <span className="text-[13px] font-bold text-[var(--text-primary)]">
+                  {t(locale, 'vk.openDoor')}
+                </span>
+                <span className="text-[13px] text-[var(--text-secondary)]">
+                  {t(locale, 'vk.doorSub')}
+                </span>
               </div>
 
               {[
@@ -414,16 +444,16 @@ export default function VisualKitchen({
               ].map((rack) => (
                 <div
                   key={rack.num}
-                  className="flex-1 flex flex-col justify-end rounded-xl bg-white/75 border-2 border-sky-200/90 p-2 relative"
+                  className="flex-1 flex flex-col justify-end rounded-[10px] bg-white/80 border-2 border-sky-200/90 p-2 relative"
                 >
-                  <span className="text-[10px] font-semibold text-slate-600 mb-1">
+                  <span className="text-[13px] font-semibold text-[var(--text-secondary)] mb-1">
                     {t(locale, 'vk.doorRack', { num: rack.num })}
                   </span>
-                  <div className="min-h-[82px] flex flex-wrap items-end justify-center gap-1.5 pb-1 border-b-[4px] border-sky-300/70">
+                  <div className="min-h-[92px] flex flex-wrap items-end justify-center gap-1.5 pb-1 border-b-[4px] border-sky-300/70">
                     {rack.list.length > 0 ? (
                       rack.list.map((item) => renderShelfTile(item, true))
                     ) : (
-                      <span className="text-[11px] text-slate-600 italic py-4">
+                      <span className="text-[13px] text-[var(--text-secondary)] py-4">
                         {t(locale, 'vk.emptyRack')}
                       </span>
                     )}
@@ -440,36 +470,38 @@ export default function VisualKitchen({
         <section
           aria-label={t(locale, 'vk.cabinetAria')}
           data-testid="visual-cabinet"
-          className={`${showFridge ? 'lg:col-span-5' : 'lg:col-span-12'} flex flex-col`}
+          className={`${showFridge ? 'lg:col-span-5' : 'lg:col-span-12'} min-w-0 flex flex-col`}
         >
-          <div className="flex items-center justify-between mb-2.5 px-1">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 px-1">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-[var(--text-primary)]">
                 {t(locale, 'vk.cabinetTitle')}
               </h2>
-              <p className="text-xs text-slate-600">
+              <p className="text-[13px] text-[var(--text-secondary)] tabular-nums">
                 {t(locale, 'vk.cabinetSub', { count: cabinetCount })}
               </p>
             </div>
-            <span className="text-xs text-amber-900 font-semibold">{t(locale, 'vk.roomTemp')}</span>
+            <span className="text-[13px] text-[#5C3414] font-semibold">
+              {t(locale, 'vk.roomTemp')}
+            </span>
           </div>
 
-          <div className="flex-1 bg-[#D8A46F] border-[3px] border-[#5C3A21] rounded-[24px] p-3.5 shadow-[0_10px_0_#A67240] flex flex-col">
-            <div className="flex-1 bg-[#F6E6CF] border-2 border-[#8C5A32] rounded-[16px] p-3.5 flex flex-col justify-between gap-4">
+          <div className="flex-1 bg-[#D8A46F] border-[3px] border-[#5C3414] rounded-[24px] p-3 shadow-[0_12px_28px_-8px_rgba(92,52,20,0.22),0_2px_6px_-1px_rgba(92,52,20,0.12)] flex flex-col">
+            <div className="flex-1 bg-[#FBF4E8] border-2 border-[#8C5A32] rounded-[12px] p-3 flex flex-col justify-between gap-4">
               {/* Cabinet Shelf 1 */}
               <div
                 onDragOver={(e) => handleDragOverZone(e, 'cabinet_top')}
                 onDragLeave={(e) => handleDragLeaveZone(e, 'cabinet_top')}
                 onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_top')}
                 data-testid="zone-cabinet-top"
-                className={`rounded-lg p-1.5 transition-colors ${
-                  dragOverZone === 'cabinet_top' ? 'ring-2 ring-amber-700 bg-amber-100/80' : ''
+                className={`rounded-[8px] p-1.5 transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out-smooth)] ui-ease ${
+                  dragOverZone === 'cabinet_top' ? 'ring-2 ring-[#6B3F1B] bg-amber-100/80' : ''
                 }`}
               >
-                <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
+                <p className="text-[13px] font-bold text-[#5C3414] mb-1.5">
                   {t(locale, 'vk.cabTop')}
                 </p>
-                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
+                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-[4px] shadow-[0_4px_8px_-2px_rgba(92,52,20,0.16)]">
                   {itemsByZone.cabinet_top.length > 0
                     ? itemsByZone.cabinet_top.map((item) => renderShelfTile(item))
                     : renderEmptyShelfHint(t(locale, 'vk.cabTopHint'), true)}
@@ -482,14 +514,14 @@ export default function VisualKitchen({
                 onDragLeave={(e) => handleDragLeaveZone(e, 'cabinet_mid')}
                 onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_mid')}
                 data-testid="zone-cabinet-mid"
-                className={`rounded-lg p-1.5 transition-colors ${
-                  dragOverZone === 'cabinet_mid' ? 'ring-2 ring-amber-700 bg-amber-100/80' : ''
+                className={`rounded-[8px] p-1.5 transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out-smooth)] ui-ease ${
+                  dragOverZone === 'cabinet_mid' ? 'ring-2 ring-[#6B3F1B] bg-amber-100/80' : ''
                 }`}
               >
-                <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
+                <p className="text-[13px] font-bold text-[#5C3414] mb-1.5">
                   {t(locale, 'vk.cabMid')}
                 </p>
-                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
+                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-[4px] shadow-[0_4px_8px_-2px_rgba(92,52,20,0.16)]">
                   {itemsByZone.cabinet_mid.length > 0
                     ? itemsByZone.cabinet_mid.map((item) => renderShelfTile(item))
                     : renderEmptyShelfHint(t(locale, 'vk.cabMidHint'), true)}
@@ -502,14 +534,14 @@ export default function VisualKitchen({
                 onDragLeave={(e) => handleDragLeaveZone(e, 'cabinet_bottom')}
                 onDrop={(e) => handleDropZone(e, 'CABINET', 'cabinet_bottom')}
                 data-testid="zone-cabinet-bottom"
-                className={`rounded-lg p-1.5 transition-colors ${
-                  dragOverZone === 'cabinet_bottom' ? 'ring-2 ring-amber-700 bg-amber-100/80' : ''
+                className={`rounded-[8px] p-1.5 transition-[background-color,box-shadow] duration-150 ease-[var(--ease-out-smooth)] ui-ease ${
+                  dragOverZone === 'cabinet_bottom' ? 'ring-2 ring-[#6B3F1B] bg-amber-100/80' : ''
                 }`}
               >
-                <p className="text-[11px] font-bold text-[#784A24] mb-1.5">
+                <p className="text-[13px] font-bold text-[#5C3414] mb-1.5">
                   {t(locale, 'vk.cabBottom')}
                 </p>
-                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-sm shadow-[0_4px_0_rgba(92,58,33,0.18)]">
+                <div className="min-h-[104px] flex flex-wrap items-end gap-2 pb-2.5 border-b-[8px] border-[#B97E46] rounded-b-[4px] shadow-[0_4px_8px_-2px_rgba(92,52,20,0.16)]">
                   {itemsByZone.cabinet_bottom.length > 0
                     ? itemsByZone.cabinet_bottom.map((item) => renderShelfTile(item))
                     : renderEmptyShelfHint(t(locale, 'vk.cabBottomHint'), true)}

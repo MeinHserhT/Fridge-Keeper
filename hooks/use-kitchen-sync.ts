@@ -85,6 +85,13 @@ function isValidVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
+function getUtf8ByteLength(str: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).byteLength;
+  }
+  return str.length * 3;
+}
+
 function statesDiffer(a: FridgeKeeperState, b: FridgeKeeperState | null): boolean {
   if (!b) return hasKitchenUserData(a);
   try {
@@ -213,9 +220,11 @@ export function useKitchenSync({
 
       try {
         let shouldContinue = true;
+        let forceFullPull = Boolean(opts?.forceFullPull);
         while (shouldContinue) {
           shouldContinue = false;
           pendingFlushRef.current = false;
+          clearDebounceTimer();
 
           if (isStale()) return;
 
@@ -282,7 +291,8 @@ export function useKitchenSync({
                 state: payloadState,
               });
               const canUseKeepalive =
-                Boolean(opts?.keepalive) && serializedBody.length < KEEPALIVE_MAX_BYTES;
+                Boolean(opts?.keepalive) &&
+                getUtf8ByteLength(serializedBody) < KEEPALIVE_MAX_BYTES;
 
               const res = await fetch('/api/state', {
                 method: 'PUT',
@@ -388,7 +398,8 @@ export function useKitchenSync({
 
           // 3. Clean locally: pull latest state from cloud (NEVER echo pulled state back to PUT)
           const useSinceVersion =
-            !opts?.forceFullPull && syncedBaseRef.current !== null && versionRef.current > 0;
+            !forceFullPull && syncedBaseRef.current !== null && versionRef.current > 0;
+          forceFullPull = false;
           const url = useSinceVersion
             ? `/api/state?sinceVersion=${versionRef.current}`
             : '/api/state';
@@ -513,6 +524,7 @@ export function useKitchenSync({
         setSyncErrorCode(null);
         setHasUnsyncedChanges(false);
         setLastSyncedAt(null);
+        setStorageWarningKey(null);
         setLegacyPrompt(null);
       }, 0);
       return () => window.clearTimeout(resetTimer);

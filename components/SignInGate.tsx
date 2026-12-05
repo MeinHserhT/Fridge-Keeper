@@ -103,25 +103,25 @@ export default function SignInGate({
   const isAccessDenied = status === 'forbidden' || authErrorCode === 'AccessDenied';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F8F9]">
-      <header className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-          <span className="text-lg font-extrabold tracking-tight text-slate-900 font-display">
+    <div className="min-h-screen flex flex-col bg-[var(--bg-page)]">
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          <span className="text-xl font-extrabold tracking-tight text-[var(--text-primary)] font-display">
             {t(locale, 'app.name')}
           </span>
           <div
             role="group"
             aria-label={t(locale, 'settings.languageTitle')}
-            className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+            className="inline-flex items-center gap-1 p-1 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-[12px]"
           >
             <button
               type="button"
               aria-pressed={locale === 'en'}
               onClick={() => onChangeLocale('en')}
-              className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-[13px] font-semibold rounded-[8px] fk-press ui-ease focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 ${
                 locale === 'en'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               EN
@@ -130,10 +130,10 @@ export default function SignInGate({
               type="button"
               aria-pressed={locale === 'vi'}
               onClick={() => onChangeLocale('vi')}
-              className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-[13px] font-semibold rounded-[8px] fk-press ui-ease focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 ${
                 locale === 'vi'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               VI
@@ -143,33 +143,39 @@ export default function SignInGate({
       </header>
 
       <main className="flex-1 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 space-y-5">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
-              <Refrigerator className="w-6 h-6 text-teal-700" aria-hidden="true" />
+        <div className="w-full max-w-md bg-[var(--bg-surface)] rounded-[var(--radius-panel)] border border-[var(--border-subtle)] shadow-[0_1px_3px_rgba(15,23,42,0.05),0_8px_24px_-8px_rgba(15,23,42,0.07)] p-6 sm:p-7 space-y-5">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-[var(--radius-control)] bg-[var(--accent-soft)] border border-[var(--accent-border)] flex items-center justify-center shrink-0">
+              <Refrigerator className="w-6 h-6 text-[var(--accent)]" aria-hidden="true" />
             </div>
-            <div>
-              <h1 className="text-xl font-extrabold text-slate-900 tracking-tight font-display">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-extrabold text-[var(--text-primary)] tracking-tight text-balance font-display">
                 {t(locale, 'app.name')}
               </h1>
-              <p className="text-xs text-slate-600">{t(locale, 'app.tagline')}</p>
+              <p className="text-sm text-[var(--text-secondary)] mt-0.5">
+                {t(locale, 'app.tagline')}
+              </p>
             </div>
           </div>
 
           {status === 'checking' ? (
-            <div
-              role="status"
-              className="flex items-center gap-2.5 py-6 justify-center text-sm font-medium text-slate-600"
-            >
-              <Loader2 className="w-4 h-4 animate-spin text-teal-700" aria-hidden="true" />
-              <span>{t(locale, 'auth.checking')}</span>
+            <div role="status" aria-live="polite" className="space-y-4 pt-1">
+              <div className="h-[46px] w-full rounded-[var(--radius-control)] fk-skeleton" aria-hidden="true" />
+              <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2" aria-hidden="true">
+                <div className="h-3.5 w-full rounded-[var(--radius-inner)] fk-skeleton" />
+                <div className="h-3.5 w-3/4 rounded-[var(--radius-inner)] fk-skeleton" />
+              </div>
+              <div className="flex items-center justify-center gap-2 text-[13px] font-medium text-[var(--text-secondary)]">
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" aria-hidden="true" />
+                <span>{t(locale, 'auth.checking')}</span>
+              </div>
             </div>
           ) : (
             <>
               {isAccessDenied && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-950 flex items-start gap-2.5"
+                  className="rounded-[var(--radius-control)] bg-amber-50 border border-amber-200 p-3.5 text-[13px] leading-relaxed text-amber-950 flex items-start gap-2.5"
                 >
                   <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="space-y-1">
@@ -186,9 +192,9 @@ export default function SignInGate({
               {authErrorCode && authErrorCode !== 'AccessDenied' && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-900 flex items-start gap-2.5"
+                  className="rounded-[var(--radius-control)] bg-red-50 border border-red-200 p-3.5 text-[13px] leading-relaxed text-red-900 flex items-start gap-2.5"
                 >
-                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{t(locale, 'auth.errorGeneric', { code: authErrorCode })}</span>
                 </div>
               )}
@@ -196,7 +202,7 @@ export default function SignInGate({
               {errorMsg && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-900"
+                  className="rounded-[var(--radius-control)] bg-red-50 border border-red-200 p-3.5 text-[13px] leading-relaxed text-red-900"
                 >
                   {errorMsg}
                 </div>
@@ -208,7 +214,7 @@ export default function SignInGate({
                     type="button"
                     disabled={submitting}
                     onClick={handleSignOut}
-                    className="w-full min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
+                    className="w-full min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-[var(--radius-control)] bg-[var(--text-primary)] text-white hover:bg-slate-800 disabled:opacity-50 inline-flex items-center justify-center gap-2 fk-press ui-ease focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
                   >
                     {submitting ? (
                       <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -222,7 +228,7 @@ export default function SignInGate({
                     type="button"
                     disabled={submitting}
                     onClick={handleGoogleSignIn}
-                    className="w-full min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-xl bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
+                    className="w-full min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-[var(--radius-control)] bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 inline-flex items-center justify-center gap-2 fk-press ui-ease focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
                   >
                     {submitting ? (
                       <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -234,13 +240,13 @@ export default function SignInGate({
                 )}
               </div>
 
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 flex items-start gap-2">
-                <ExternalLink className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="pt-4 border-t border-[var(--border-subtle)] text-[13px] leading-relaxed text-[var(--text-secondary)] flex items-start gap-2.5">
+                <ExternalLink className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   {t(locale, 'auth.browserTipPrefix')}
-                  <strong>Safari</strong>
+                  <strong className="font-semibold text-[var(--text-primary)]">Safari</strong>
                   {t(locale, 'auth.browserTipMiddle')}
-                  <strong>Chrome</strong>
+                  <strong className="font-semibold text-[var(--text-primary)]">Chrome</strong>
                   {t(locale, 'auth.browserTipSuffix')}
                 </span>
               </div>
@@ -251,3 +257,4 @@ export default function SignInGate({
     </div>
   );
 }
+

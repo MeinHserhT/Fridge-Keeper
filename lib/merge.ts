@@ -119,27 +119,39 @@ function mergeSingleItem(
 
   const unit = mergeField(base.unit, local.unit, remote.unit, preferRemote);
   let mergedQuantity: number;
+  let rawInitial: number;
 
   if (local.unit === base.unit && remote.unit === base.unit) {
     const rawQty = base.quantity + (local.quantity - base.quantity) + (remote.quantity - base.quantity);
     mergedQuantity = roundQty(Math.max(0, rawQty));
-  } else if (areUnitsCompatible(base.unit, unit) && areUnitsCompatible(local.unit, unit) && areUnitsCompatible(remote.unit, unit)) {
+    rawInitial = mergeField(
+      base.initialQuantity,
+      local.initialQuantity,
+      remote.initialQuantity,
+      preferRemote
+    );
+  } else if (
+    areUnitsCompatible(base.unit, unit) &&
+    areUnitsCompatible(local.unit, unit) &&
+    areUnitsCompatible(remote.unit, unit)
+  ) {
     const baseInUnit = convertUnitAmount(base.quantity, base.unit, unit);
     const localInUnit = convertUnitAmount(local.quantity, local.unit, unit);
     const remoteInUnit = convertUnitAmount(remote.quantity, remote.unit, unit);
     const rawQty = baseInUnit + (localInUnit - baseInUnit) + (remoteInUnit - baseInUnit);
     mergedQuantity = roundQty(Math.max(0, rawQty));
+
+    const baseInitInUnit = convertUnitAmount(base.initialQuantity, base.unit, unit);
+    const localInitInUnit = convertUnitAmount(local.initialQuantity, local.unit, unit);
+    const remoteInitInUnit = convertUnitAmount(remote.initialQuantity, remote.unit, unit);
+    rawInitial = mergeField(baseInitInUnit, localInitInUnit, remoteInitInUnit, preferRemote);
   } else {
-    const chosen = unit === remote.unit && local.unit === base.unit ? remote : local;
+    const chosen =
+      unit === remote.unit && (local.unit === base.unit || preferRemote) ? remote : local;
     mergedQuantity = roundQty(Math.max(0, chosen.quantity));
+    rawInitial = chosen.initialQuantity;
   }
 
-  const rawInitial = mergeField(
-    base.initialQuantity,
-    local.initialQuantity,
-    remote.initialQuantity,
-    preferRemote
-  );
   const initialQuantity = roundQty(Math.max(0.01, rawInitial, mergedQuantity));
 
   const location: StorageLocation = mergeField(

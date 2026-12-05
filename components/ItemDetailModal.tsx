@@ -216,6 +216,29 @@ export default function ItemDetailModal({
     onAdjustQuantity(item.id, -num, customUnit);
   };
 
+  const storageOptions = [
+    { value: 'FRIDGE', labelKey: 'scan.storageFridge' },
+    { value: 'FREEZER', labelKey: 'scan.storageFreezer' },
+    { value: 'CABINET', labelKey: 'scan.storageCabinet' },
+  ] as const satisfies readonly { value: StorageLocation; labelKey: 'scan.storageFridge' | 'scan.storageFreezer' | 'scan.storageCabinet' }[];
+
+  const handleEditLocationSelect = (nextLoc: StorageLocation) => {
+    const nextDays = computeMovedItemShelfLife(
+      {
+        location: editLocation,
+        category: editCategory,
+        shelfLifeDays: Number.parseInt(editShelfLifeText, 10) || item.shelfLifeDays,
+        purchaseDate: editPurchaseDate,
+      },
+      nextLoc,
+      todayIso
+    );
+    setEditLocation(nextLoc);
+    setEditShelfLifeText(String(nextDays));
+  };
+
+  const progressScale = Math.max(0, Math.min(100, alert.percentRemaining)) / 100;
+
   return (
     <Modal
       ariaLabelledBy="item-detail-title"
@@ -224,49 +247,45 @@ export default function ItemDetailModal({
       alignBottomOnMobile
     >
       {/* Top bar */}
-      <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4 border-b border-slate-100">
+      <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-[12px] bg-[var(--bg-subtle)] flex items-center justify-center shrink-0">
             <FoodIllustration
               iconKey={item.iconKey}
               emoji={item.emoji}
               mode={iconStyle}
-              size={48}
+              size={44}
             />
           </div>
           <div className="min-w-0">
             <h2
               id="item-detail-title"
-              className="text-lg font-bold text-slate-900 leading-snug truncate"
+              title={displayName}
+              className="text-lg font-bold tracking-tight text-[var(--text-primary)] leading-snug truncate"
             >
               {displayName}
             </h2>
-            <p className="text-xs text-slate-600 truncate mt-0.5">
-              <span className="font-medium text-slate-600">
-                {t(locale, 'detail.receiptLabel')}{' '}
-              </span>
-              <span className="font-mono">{item.originalName}</span>
-              <span className="text-slate-600">
-                {' '}
-                · {getLanguageLabel(item.detectedLanguage, locale)}
-              </span>
+            <p className="text-[13px] text-[var(--text-secondary)] truncate mt-0.5">
+              <span>{t(locale, 'detail.receiptLabel')} </span>
+              <span className="font-medium text-[var(--text-primary)]">{item.originalName}</span>
+              <span> · {getLanguageLabel(item.detectedLanguage, locale)}</span>
             </p>
-            <p className="text-xs text-slate-600 mt-1">
+            <p className="text-[13px] text-[var(--text-muted)] truncate mt-0.5">
               {getCategoryLabel(item.category, locale)}
               {item.storeName ? ` · ${item.storeName}` : ''}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {!isEditing && (
             <button
               type="button"
               onClick={openEditMode}
               aria-label={t(locale, 'detail.editItem')}
-              className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[44px] px-3.5 py-2 rounded-[10px] text-[13px] font-semibold text-[var(--accent-ink)] bg-[var(--accent-soft)] hover:bg-teal-100 border border-[var(--accent-border)] inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
             >
-              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+              <Pencil className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">{t(locale, 'detail.editItem')}</span>
             </button>
           )}
@@ -274,9 +293,9 @@ export default function ItemDetailModal({
             type="button"
             onClick={onClose}
             aria-label={t(locale, 'detail.closeAria')}
-            className="min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center justify-center ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -285,45 +304,45 @@ export default function ItemDetailModal({
       {isEditing ? (
         <form onSubmit={handleSaveEdit} className="p-5 space-y-4 overflow-y-auto">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+            <label className="block space-y-1.5 min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editNameVi')}
               </span>
               <input
                 type="text"
                 value={editVietnameseName}
                 onChange={(e) => setEditVietnameseName(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+            <label className="block space-y-1.5 min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editNameEn')}
               </span>
               <input
                 type="text"
                 value={editEnglishName}
                 onChange={(e) => setEditEnglishName(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               />
             </label>
           </div>
 
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-700">
+          <label className="block space-y-1.5 min-w-0">
+            <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
               {t(locale, 'detail.editOriginalName')}
             </span>
             <input
               type="text"
               value={editOriginalName}
               onChange={(e) => setEditOriginalName(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className="w-full min-h-[44px] px-3 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
             />
           </label>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+          <div className="grid grid-cols-2 sm:grid-cols-3 items-end gap-3">
+            <label className="block space-y-1.5 min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editQuantity')}
               </span>
               <input
@@ -332,11 +351,11 @@ export default function ItemDetailModal({
                 min="0"
                 value={editQtyText}
                 onChange={(e) => setEditQtyText(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm tabular-nums text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+            <label className="block space-y-1.5 min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editInitialQuantity')}
               </span>
               <input
@@ -345,17 +364,17 @@ export default function ItemDetailModal({
                 min="0.01"
                 value={editInitQtyText}
                 onChange={(e) => setEditInitQtyText(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm tabular-nums text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+            <label className="block space-y-1.5 min-w-0 col-span-2 sm:col-span-1">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editUnit')}
               </span>
               <select
                 value={editUnit}
                 onChange={(e) => setEditUnit(e.target.value as GroceryUnit)}
-                className="w-full min-h-[44px] px-2.5 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               >
                 {VALID_UNITS.map((u) => (
                   <option key={u} value={u}>
@@ -366,37 +385,42 @@ export default function ItemDetailModal({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <span
+                id="edit-item-location-label"
+                className="block text-[13px] font-semibold text-[var(--text-primary)]"
+              >
                 {t(locale, 'detail.storageLocation')}
               </span>
-              <select
-                value={editLocation}
-                onChange={(e) => {
-                  const nextLoc = e.target.value as StorageLocation;
-                  const nextDays = computeMovedItemShelfLife(
-                    {
-                      location: editLocation,
-                      category: editCategory,
-                      shelfLifeDays: Number.parseInt(editShelfLifeText, 10) || item.shelfLifeDays,
-                      purchaseDate: editPurchaseDate,
-                    },
-                    nextLoc,
-                    todayIso
-                  );
-                  setEditLocation(nextLoc);
-                  setEditShelfLifeText(String(nextDays));
-                }}
-                className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              <div
+                role="group"
+                aria-labelledby="edit-item-location-label"
+                className="grid grid-cols-3 gap-1 p-1 bg-[var(--bg-subtle)] rounded-[12px]"
               >
-                <option value="FRIDGE">{t(locale, 'detail.locFridge')}</option>
-                <option value="FREEZER">{t(locale, 'detail.locFreezer')}</option>
-                <option value="CABINET">{t(locale, 'detail.locCabinet')}</option>
-              </select>
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+                {storageOptions.map((opt) => {
+                  const active = editLocation === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleEditLocationSelect(opt.value)}
+                      className={`min-h-[44px] px-2.5 py-2 text-[13px] font-semibold rounded-[8px] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        active
+                          ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {t(locale, opt.labelKey)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="block space-y-1.5 min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editCategory')}
               </span>
               <select
@@ -408,7 +432,7 @@ export default function ItemDetailModal({
                     setEditShelfLifeText(String(DEFAULT_CATEGORY_VISUALS[nextCat].shelfLifeDays));
                   }
                 }}
-                className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               >
                 {VALID_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -419,20 +443,20 @@ export default function ItemDetailModal({
             </label>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+          <div className="grid grid-cols-2 sm:grid-cols-3 items-end gap-3">
+            <label className="block space-y-1.5 min-w-0 col-span-2 sm:col-span-1">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editPurchaseDate')}
               </span>
               <input
                 type="date"
                 value={editPurchaseDate}
                 onChange={(e) => setEditPurchaseDate(e.target.value)}
-                className="w-full min-h-[44px] px-2 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm tabular-nums text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+            <label className="block space-y-1.5 min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editShelfLifeDays')}
               </span>
               <input
@@ -441,11 +465,11 @@ export default function ItemDetailModal({
                 max="1825"
                 value={editShelfLifeText}
                 onChange={(e) => setEditShelfLifeText(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm tabular-nums text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">
+            <label className="block space-y-1.5 min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
                 {t(locale, 'detail.editLineTotal', { currency: item.currency })}
               </span>
               <input
@@ -454,22 +478,22 @@ export default function ItemDetailModal({
                 min="0"
                 value={editLineTotalText}
                 onChange={(e) => setEditLineTotalText(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full min-h-[44px] px-3 py-2 text-sm tabular-nums text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
               />
             </label>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
             <button
               type="button"
               onClick={() => setIsEditing(false)}
-              className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+              className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               {t(locale, 'common.cancel')}
             </button>
             <button
               type="submit"
-              className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-[10px] bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
             >
               <Check className="w-4 h-4" aria-hidden="true" />
               {t(locale, 'detail.saveChanges')}
@@ -480,28 +504,28 @@ export default function ItemDetailModal({
         <>
           <div className="p-5 space-y-5 overflow-y-auto">
             {(alert.isDepleted || alert.isLowStock || alert.expiryStatus !== 'fresh') && (
-              <div className="flex flex-wrap gap-3 text-xs font-medium">
+              <div className="flex flex-wrap gap-3 text-[13px] font-medium">
                 {alert.isDepleted && (
-                  <span className="inline-flex items-center gap-1.5 text-slate-700">
-                    <AlertTriangle className="w-4 h-4 text-slate-600" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
+                    <AlertTriangle className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
                     {t(locale, 'detail.outOfStockAlert')}
                   </span>
                 )}
                 {!alert.isDepleted && alert.isLowStock && (
                   <span className="inline-flex items-center gap-1.5 text-amber-900">
-                    <AlertTriangle className="w-4 h-4 text-amber-700" aria-hidden="true" />
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                     {t(locale, 'detail.lowStockAlert', { pct: alert.percentRemaining })}
                   </span>
                 )}
                 {alert.expiryStatus === 'expired' && (
                   <span className="inline-flex items-center gap-1.5 text-red-700">
-                    <Calendar className="w-4 h-4 text-red-600" aria-hidden="true" />
+                    <Calendar className="w-4 h-4 text-red-600 shrink-0" aria-hidden="true" />
                     {t(locale, 'detail.expiredAlert', { days: Math.abs(alert.daysUntilExpiry) })}
                   </span>
                 )}
                 {alert.expiryStatus === 'soon' && (
                   <span className="inline-flex items-center gap-1.5 text-amber-900">
-                    <Calendar className="w-4 h-4 text-amber-700" aria-hidden="true" />
+                    <Calendar className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                     {t(locale, 'detail.useSoonAlert', {
                       days: alert.daysUntilExpiry,
                       shelfLife: alert.shelfLifeDays,
@@ -512,38 +536,38 @@ export default function ItemDetailModal({
             )}
 
             {/* Stock & Pricing Metrics */}
-            <div className="grid grid-cols-3 gap-3 bg-slate-50 rounded-xl p-3.5 border border-slate-100">
-              <div>
-                <p className="text-xs text-slate-600">{t(locale, 'detail.remaining')}</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 sm:gap-0 sm:divide-x sm:divide-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 rounded-[12px] p-4">
+              <div className="min-w-0 sm:pr-4">
+                <p className="text-[13px] text-[var(--text-secondary)]">{t(locale, 'detail.remaining')}</p>
                 <div className="relative inline-block mt-0.5">
-                  <p className="text-base font-bold text-slate-900 font-mono tabular-nums">
+                  <p className="text-lg font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
                     {formatQuantityBadge(item.quantity, item.unit, badgeOpts)}
                   </p>
                   <FeedbackPop feedback={feedback} />
                 </div>
-                <p className="text-[11px] text-slate-600 font-mono tabular-nums">
+                <p className="text-[13px] text-[var(--text-muted)] tabular-nums truncate">
                   {t(locale, 'detail.ofInitial', {
                     qty: formatQuantityBadge(item.initialQuantity, item.unit, badgeOpts),
                   })}
                 </p>
               </div>
-              <div>
-                <p className="text-xs text-slate-600">{t(locale, 'detail.pricePaid')}</p>
-                <p className="text-base font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+              <div className="min-w-0 sm:px-4">
+                <p className="text-[13px] text-[var(--text-secondary)]">{t(locale, 'detail.pricePaid')}</p>
+                <p className="text-lg font-bold tracking-tight text-[var(--text-primary)] tabular-nums mt-0.5 truncate">
                   {formatMoney(item.lineTotal, item.currency)}
                 </p>
-                <p className="text-[11px] text-slate-600 font-mono tabular-nums">
+                <p className="text-[13px] text-[var(--text-muted)] tabular-nums truncate">
                   {formatMoney(item.unitPrice, item.currency)} / {getUnitLabel(item.unit, locale)}
                 </p>
               </div>
-              <div>
-                <p className="text-xs text-slate-600">{t(locale, 'detail.purchased')}</p>
-                <p className="text-base font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+              <div className="min-w-0 col-span-2 sm:col-span-1 pt-3 sm:pt-0 border-t sm:border-t-0 border-[var(--border-subtle)] sm:pl-4">
+                <p className="text-[13px] text-[var(--text-secondary)]">{t(locale, 'detail.purchased')}</p>
+                <p className="text-lg font-bold tracking-tight text-[var(--text-primary)] tabular-nums mt-0.5">
                   {alert.daysSincePurchase === 0
                     ? t(locale, 'common.today')
                     : t(locale, 'common.daysAgo', { days: alert.daysSincePurchase })}
                 </p>
-                <p className="text-[11px] text-slate-600 font-mono tabular-nums">
+                <p className="text-[13px] text-[var(--text-muted)] tabular-nums">
                   {item.purchaseDate}
                 </p>
               </div>
@@ -551,28 +575,33 @@ export default function ItemDetailModal({
 
             {/* Remaining Progress Bar */}
             <div>
-              <div className="flex items-center justify-between text-xs text-slate-600 mb-1.5">
+              <div className="flex items-center justify-between text-[13px] text-[var(--text-secondary)] mb-1.5">
                 <span>{t(locale, 'detail.stockLevel')}</span>
-                <span className="font-mono tabular-nums font-medium">{alert.percentRemaining}%</span>
+                <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+                  {alert.percentRemaining}%
+                </span>
               </div>
-              <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div className="w-full h-2.5 bg-[var(--bg-subtle)] rounded-full overflow-hidden">
                 <div
-                  className={`h-full rounded-full transition-all duration-200 ${
+                  className={`h-full w-full rounded-full origin-left transition-[transform,background-color] duration-200 ui-ease ${
                     alert.isDepleted
                       ? 'bg-slate-300'
                       : alert.isLowStock
                         ? 'bg-amber-500'
-                        : 'bg-teal-600'
+                        : 'bg-[var(--accent)]'
                   }`}
-                  style={{ width: `${alert.percentRemaining}%` }}
+                  style={{
+                    transform: `scaleX(${progressScale})`,
+                    transitionTimingFunction: 'var(--ease-out-smooth)',
+                  }}
                 />
               </div>
             </div>
 
             {/* Quick +/- Daily Usage */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-slate-900">
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-semibold text-[var(--text-primary)]">
                   {t(locale, 'detail.quickDailyUse')}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -585,9 +614,9 @@ export default function ItemDetailModal({
                       amount: stepUnit.amount,
                       unit: getUnitLabel(stepUnit.unit, locale),
                     })}
-                    className="min-w-[44px] min-h-[44px] rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 flex items-center justify-center text-slate-800 transition-colors"
+                    className="min-w-[44px] min-h-[44px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] disabled:opacity-40 flex items-center justify-center text-[var(--text-primary)] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
-                    <Minus className="w-4 h-4" />
+                    <Minus className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -597,9 +626,9 @@ export default function ItemDetailModal({
                       amount: stepUnit.amount,
                       unit: getUnitLabel(stepUnit.unit, locale),
                     })}
-                    className="min-w-[44px] min-h-[44px] rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-800 transition-colors"
+                    className="min-w-[44px] min-h-[44px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] flex items-center justify-center text-[var(--text-primary)] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -611,7 +640,7 @@ export default function ItemDetailModal({
                     type="button"
                     disabled={item.quantity <= 0}
                     onClick={() => onAdjustQuantity(item.id, -step.amount, step.unit)}
-                    className="px-3.5 py-2 min-h-[44px] text-xs font-semibold font-mono tabular-nums rounded-lg bg-teal-50 text-teal-900 border border-teal-200 hover:bg-teal-100 disabled:opacity-40 transition-colors whitespace-nowrap"
+                    className="px-3.5 py-2 min-h-[44px] text-[13px] font-semibold tabular-nums rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-ink)] border border-[var(--accent-border)] hover:bg-teal-100 disabled:opacity-40 ui-ease fk-press whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
                     {t(locale, 'detail.useAmount', { label: step.label.replace('-', '') })}
                   </button>
@@ -620,47 +649,60 @@ export default function ItemDetailModal({
                   <button
                     type="button"
                     onClick={() => onRestockFull(item.id)}
-                    className="px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    className="px-3.5 py-2 min-h-[44px] text-[13px] font-semibold rounded-[10px] bg-slate-900 text-white hover:bg-slate-800 inline-flex items-center gap-1.5 ui-ease fk-press whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-4 h-4" aria-hidden="true" />
                     {t(locale, 'detail.restockFull')}
                   </button>
                 )}
               </div>
 
               {/* Custom Partial Amount Form */}
-              <form onSubmit={handleCustomUse} className="flex items-center gap-2 pt-1">
-                <label htmlFor="custom-use-amount" className="sr-only">
-                  {t(locale, 'detail.customAmountLabel')}
-                </label>
-                <input
-                  id="custom-use-amount"
-                  type="number"
-                  step="any"
-                  min="0.01"
-                  value={customAmount}
-                  onChange={(e) => setCustomAmount(e.target.value)}
-                  className="w-24 min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-                <label htmlFor="custom-use-unit" className="sr-only">
-                  {t(locale, 'detail.unitLabel')}
-                </label>
-                <select
-                  id="custom-use-unit"
-                  value={customUnit}
-                  onChange={(e) => setCustomUnit(e.target.value as GroceryUnit)}
-                  className="min-h-[44px] px-2.5 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                >
-                  {compatibleUnits.map((u) => (
-                    <option key={u} value={u}>
-                      {getUnitLabel(u, locale)}
-                    </option>
-                  ))}
-                </select>
+              <form
+                onSubmit={handleCustomUse}
+                className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_7.5rem_auto] gap-2.5 items-end pt-1"
+              >
+                <div className="space-y-1 min-w-0">
+                  <label
+                    htmlFor="custom-use-amount"
+                    className="block text-[13px] font-medium text-[var(--text-secondary)] truncate"
+                  >
+                    {t(locale, 'detail.customAmountLabel')}
+                  </label>
+                  <input
+                    id="custom-use-amount"
+                    type="number"
+                    step="any"
+                    min="0.01"
+                    value={customAmount}
+                    onChange={(e) => setCustomAmount(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-sm tabular-nums text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
+                  />
+                </div>
+                <div className="space-y-1 min-w-[6.5rem]">
+                  <label
+                    htmlFor="custom-use-unit"
+                    className="block text-[13px] font-medium text-[var(--text-secondary)]"
+                  >
+                    {t(locale, 'detail.unitLabel')}
+                  </label>
+                  <select
+                    id="custom-use-unit"
+                    value={customUnit}
+                    onChange={(e) => setCustomUnit(e.target.value as GroceryUnit)}
+                    className="w-full min-h-[44px] px-2.5 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
+                  >
+                    {compatibleUnits.map((u) => (
+                      <option key={u} value={u}>
+                        {getUnitLabel(u, locale)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <button
                   type="submit"
                   disabled={item.quantity <= 0}
-                  className="flex-1 min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-40 transition-colors whitespace-nowrap"
+                  className="col-span-2 sm:col-span-1 w-full min-h-[44px] px-4 py-2 text-sm font-semibold rounded-[10px] bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 ui-ease fk-press whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
                 >
                   {t(locale, 'detail.logPartialUse')}
                 </button>
@@ -668,39 +710,53 @@ export default function ItemDetailModal({
             </div>
 
             {/* Storage Location & Specific Shelf Zone Mover (I10: keyboard & touch accessible) */}
-            <div className="space-y-2.5 pt-3 border-t border-slate-100">
-              <div className="flex items-center justify-between gap-3">
-                <label
-                  htmlFor="item-location-select"
-                  className="text-sm font-medium text-slate-700 inline-flex items-center gap-1.5"
+            <div className="space-y-3 pt-4 border-t border-[var(--border-subtle)]">
+              <div className="space-y-2">
+                <span
+                  id="item-location-label"
+                  className="text-sm font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5"
                 >
-                  <MapPin className="w-4 h-4 text-slate-600" aria-hidden="true" />
+                  <MapPin className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
                   {t(locale, 'detail.storageLocation')}
-                </label>
-                <select
-                  id="item-location-select"
-                  value={item.location}
-                  onChange={(e) => onMoveLocation(item.id, e.target.value as StorageLocation)}
-                  className="min-h-[44px] px-3 py-2 text-sm font-medium border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                </span>
+                <div
+                  role="group"
+                  aria-labelledby="item-location-label"
+                  className="grid grid-cols-3 gap-1 p-1 bg-[var(--bg-subtle)] rounded-[12px]"
                 >
-                  <option value="FRIDGE">{t(locale, 'detail.locFridge')}</option>
-                  <option value="FREEZER">{t(locale, 'detail.locFreezer')}</option>
-                  <option value="CABINET">{t(locale, 'detail.locCabinet')}</option>
-                </select>
+                  {storageOptions.map((opt) => {
+                    const active = item.location === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onMoveLocation(item.id, opt.value)}
+                        className={`min-h-[44px] px-2.5 py-2 text-[13px] font-semibold rounded-[8px] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                          active
+                            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {t(locale, opt.labelKey)}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {item.location === 'FREEZER' && (
-                <p className="text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 inline-flex items-center gap-1.5 w-full">
-                  <Snowflake className="w-3.5 h-3.5 text-sky-700 shrink-0" aria-hidden="true" />
+                <p className="text-[13px] text-sky-900 bg-sky-50 rounded-[10px] px-3.5 py-2.5 flex items-start gap-2 w-full">
+                  <Snowflake className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{t(locale, 'detail.freezerShelfLifeNote')}</span>
                 </p>
               )}
 
               {validZones.length > 1 && (
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <label
                     htmlFor="item-shelf-zone-select"
-                    className="text-sm font-medium text-slate-700"
+                    className="text-sm font-medium text-[var(--text-primary)]"
                   >
                     {t(locale, 'detail.shelfZone')}
                   </label>
@@ -710,7 +766,7 @@ export default function ItemDetailModal({
                     onChange={(e) =>
                       onMoveLocation(item.id, item.location, e.target.value as ShelfZone)
                     }
-                    className="min-h-[44px] px-3 py-2 text-sm font-medium border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 max-w-[240px]"
+                    className="w-full sm:w-auto sm:max-w-[240px] min-h-[44px] px-3 py-2 text-sm font-medium border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
                   >
                     {validZones.map((zone) => (
                       <option key={zone} value={zone}>
@@ -724,10 +780,10 @@ export default function ItemDetailModal({
           </div>
 
           {/* Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 bg-slate-50 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 bg-[var(--bg-subtle)]/60 border-t border-[var(--border-subtle)]">
             {confirmDelete ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-red-700">
+                <span className="text-[13px] font-medium text-red-700">
                   {t(locale, 'detail.removeConfirmPrompt')}
                 </span>
                 <button
@@ -736,14 +792,14 @@ export default function ItemDetailModal({
                     onDelete(item.id);
                     onClose();
                   }}
-                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] bg-red-600 text-white hover:bg-red-700 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-1"
                 >
                   {t(locale, 'detail.confirmRemove')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
                   {t(locale, 'common.cancel')}
                 </button>
@@ -752,9 +808,9 @@ export default function ItemDetailModal({
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="min-h-[44px] px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                className="min-h-[44px] px-3 py-2 text-[13px] font-semibold text-red-700 hover:bg-red-50 rounded-[10px] inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
                 {t(locale, 'detail.removeItem')}
               </button>
             )}
@@ -762,7 +818,7 @@ export default function ItemDetailModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition-colors"
+              className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-[10px] bg-slate-900 text-white hover:bg-slate-800 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
             >
               {t(locale, 'detail.done')}
             </button>

@@ -207,20 +207,25 @@ export default function SettingsModal({
 
   return (
     <Modal ariaLabelledBy="settings-modal-title" onClose={onClose} maxWidthClass="max-w-xl">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-        <div>
-          <h2 id="settings-modal-title" className="text-lg font-bold text-slate-900">
+      <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-[var(--border-subtle)]">
+        <div className="min-w-0">
+          <h2
+            id="settings-modal-title"
+            className="text-lg font-bold tracking-tight text-[var(--text-primary)]"
+          >
             {t(locale, 'settings.title')}
           </h2>
-          <p className="text-xs text-slate-600 mt-0.5">{t(locale, 'settings.subtitle')}</p>
+          <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
+            {t(locale, 'settings.subtitle')}
+          </p>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label={t(locale, 'settings.closeAria')}
-          className="min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors"
+          className="min-w-[44px] min-h-[44px] rounded-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center justify-center ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] shrink-0"
         >
-          <X className="w-5 h-5" />
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
       </div>
 
@@ -228,30 +233,32 @@ export default function SettingsModal({
         {statusMsg && (
           <div
             role="status"
-            className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium border ${
+            className={`flex items-center gap-2 rounded-[12px] px-3.5 py-2.5 text-[13px] font-medium border ${
               statusMsg.type === 'ok'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
                 : 'bg-red-50 border-red-200 text-red-900'
             }`}
           >
             {statusMsg.type === 'ok' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
             ) : (
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" aria-hidden="true" />
             )}
             <span>{statusMsg.text}</span>
           </div>
         )}
 
         {userEmail && (
-          <div className="space-y-3 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+          <div className="space-y-3 rounded-[12px] bg-[var(--bg-subtle)]/70 px-4 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
-                <p className="text-xs font-medium text-slate-600">
+                <p className="text-[13px] font-medium text-[var(--text-secondary)]">
                   {t(locale, 'settings.signedInAs')}
                 </p>
-                <p className="text-sm font-semibold text-slate-900 truncate">{userEmail}</p>
-                <p className="text-xs text-slate-600">
+                <p className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                  {userEmail}
+                </p>
+                <p className="text-[13px] text-[var(--text-muted)]">
                   {t(locale, 'settings.accountIsolationNote')}
                 </p>
               </div>
@@ -266,9 +273,9 @@ export default function SettingsModal({
                       void executeSignOut();
                     }
                   }}
-                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 disabled:opacity-50 inline-flex items-center gap-1.5 ui-ease fk-press whitespace-nowrap"
                 >
-                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
                   {signingOut ? t(locale, 'settings.signingOut') : t(locale, 'settings.signOut')}
                 </button>
               )}
@@ -277,7 +284,7 @@ export default function SettingsModal({
             {confirmSignOut && (
               <div
                 role="alert"
-                className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2.5"
+                className="rounded-[10px] border border-amber-300 bg-amber-50 p-3.5 text-[13px] text-amber-950 space-y-2.5"
               >
                 <p className="font-semibold">{t(locale, 'settings.signOutUnsyncedWarn')}</p>
                 <div className="flex flex-wrap gap-2">
@@ -285,7 +292,7 @@ export default function SettingsModal({
                     type="button"
                     disabled={signingOut}
                     onClick={() => void executeSignOut()}
-                    className="min-h-[44px] px-3.5 py-2 font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
+                    className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-1"
                   >
                     {signingOut
                       ? t(locale, 'settings.signingOut')
@@ -295,7 +302,7 @@ export default function SettingsModal({
                     type="button"
                     disabled={signingOut}
                     onClick={() => setConfirmSignOut(false)}
-                    className="min-h-[44px] px-3.5 py-2 font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
+                    className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-amber-300 bg-[var(--bg-surface)] text-amber-950 hover:bg-amber-100 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
                   >
                     {t(locale, 'common.cancel')}
                   </button>
@@ -306,31 +313,33 @@ export default function SettingsModal({
         )}
 
         {/* Display Preferences */}
-        <div className="space-y-3">
-          <h3 className="text-sm font-bold text-slate-900">
+        <div className="space-y-4">
+          <h3 className="text-sm font-bold text-[var(--text-primary)]">
             {t(locale, 'settings.displayPrefs')}
           </h3>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-slate-800">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
                 {t(locale, 'settings.languageTitle')}
               </p>
-              <p className="text-xs text-slate-600">{t(locale, 'settings.languageSub')}</p>
+              <p className="text-[13px] text-[var(--text-secondary)]">
+                {t(locale, 'settings.languageSub')}
+              </p>
             </div>
             <div
               role="group"
               aria-label={t(locale, 'settings.languageTitle')}
-              className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+              className="inline-flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-[12px]"
             >
               <button
                 type="button"
                 aria-pressed={locale === 'en'}
                 onClick={() => onChangeLocale('en')}
-                className={`min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[8px] ui-ease fk-press whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                   locale === 'en'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 English
@@ -339,10 +348,10 @@ export default function SettingsModal({
                 type="button"
                 aria-pressed={locale === 'vi'}
                 onClick={() => onChangeLocale('vi')}
-                className={`min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[8px] ui-ease fk-press whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                   locale === 'vi'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Tiếng Việt
@@ -351,21 +360,27 @@ export default function SettingsModal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-slate-800">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
                 {t(locale, 'settings.visualsTitle')}
               </p>
-              <p className="text-xs text-slate-600">{t(locale, 'settings.visualsSub')}</p>
+              <p className="text-[13px] text-[var(--text-secondary)]">
+                {t(locale, 'settings.visualsSub')}
+              </p>
             </div>
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <div
+              role="group"
+              aria-label={t(locale, 'settings.visualsTitle')}
+              className="inline-flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-[12px]"
+            >
               <button
                 type="button"
                 aria-pressed={state.settings.iconStyle === 'illustrated'}
                 onClick={() => onUpdateSettings({ iconStyle: 'illustrated' })}
-                className={`min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[8px] ui-ease fk-press whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                   state.settings.iconStyle === 'illustrated'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {t(locale, 'settings.illustrated')}
@@ -374,10 +389,10 @@ export default function SettingsModal({
                 type="button"
                 aria-pressed={state.settings.iconStyle === 'emoji'}
                 onClick={() => onUpdateSettings({ iconStyle: 'emoji' })}
-                className={`min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[8px] ui-ease fk-press whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                   state.settings.iconStyle === 'emoji'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {t(locale, 'settings.emoji')}
@@ -385,10 +400,10 @@ export default function SettingsModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <label
               htmlFor="settings-default-currency"
-              className="text-sm font-medium text-slate-800"
+              className="text-sm font-medium text-[var(--text-primary)]"
             >
               {t(locale, 'settings.defaultCurrency')}
             </label>
@@ -396,7 +411,7 @@ export default function SettingsModal({
               id="settings-default-currency"
               value={state.settings.defaultCurrency}
               onChange={(e) => onUpdateSettings({ defaultCurrency: e.target.value })}
-              className="min-h-[44px] px-3 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg"
+              className="min-h-[44px] px-3 py-2 text-sm tabular-nums font-medium text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
             >
               {SUPPORTED_CURRENCIES.map((c) => (
                 <option key={c} value={c}>
@@ -408,34 +423,38 @@ export default function SettingsModal({
         </div>
 
         {/* Export / Import */}
-        <div className="space-y-3 pt-4 border-t border-slate-100">
-          <h3 className="text-sm font-bold text-slate-900">
-            {t(locale, 'settings.exportImportTitle')}
-          </h3>
-          <p className="text-xs text-slate-600">{t(locale, 'settings.exportImportSub')}</p>
+        <div className="space-y-3 pt-5 border-t border-[var(--border-subtle)]">
+          <div>
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              {t(locale, 'settings.exportImportTitle')}
+            </h3>
+            <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
+              {t(locale, 'settings.exportImportSub')}
+            </p>
+          </div>
           <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
               onClick={handleExportJson}
-              className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <Download className="w-4 h-4" aria-hidden="true" />
               {t(locale, 'settings.exportJson')}
             </button>
             <button
               type="button"
               onClick={handleExportCsv}
-              className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <Download className="w-4 h-4" aria-hidden="true" />
               {t(locale, 'settings.exportCsv')}
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] bg-slate-900 text-white hover:bg-slate-800 inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
             >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <Upload className="w-4 h-4" aria-hidden="true" />
               {t(locale, 'settings.importBtn')}
             </button>
             <input
@@ -453,9 +472,9 @@ export default function SettingsModal({
           {pendingJsonImport && (
             <div
               role="alert"
-              className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2.5"
+              className="rounded-[12px] border border-amber-300 bg-amber-50 p-4 text-[13px] text-amber-950 space-y-3"
             >
-              <p className="font-semibold">
+              <p className="font-semibold tabular-nums">
                 {t(locale, 'settings.importJsonConfirm', {
                   items: pendingJsonImport.items.length,
                   receipts: pendingJsonImport.receipts.length,
@@ -475,14 +494,14 @@ export default function SettingsModal({
                     });
                     setPendingJsonImport(null);
                   }}
-                  className="min-h-[44px] px-3.5 py-2 font-semibold rounded-lg bg-amber-900 text-white hover:bg-amber-950 transition-colors"
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] bg-amber-900 text-white hover:bg-amber-950 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-900 focus-visible:ring-offset-1"
                 >
                   {t(locale, 'settings.confirmReplace')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPendingJsonImport(null)}
-                  className="min-h-[44px] px-3.5 py-2 font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-amber-300 bg-[var(--bg-surface)] text-amber-950 hover:bg-amber-100 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
                 >
                   {t(locale, 'common.cancel')}
                 </button>
@@ -492,20 +511,20 @@ export default function SettingsModal({
         </div>
 
         {/* Default Shelf-Life Days */}
-        <div className="space-y-2.5 pt-4 border-t border-slate-100">
+        <div className="space-y-3 pt-5 border-t border-[var(--border-subtle)]">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
                 {t(locale, 'settings.shelfOverridesTitle')}
               </h3>
-              <p className="text-xs text-slate-600 mt-0.5">
+              <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
                 {t(locale, 'settings.shelfOverridesSub')}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowAllCategories((v) => !v)}
-              className="min-h-[44px] px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2 whitespace-nowrap"
+              className="min-h-[44px] px-2.5 py-1.5 text-[13px] font-semibold text-[var(--accent-ink)] hover:text-[var(--accent-hover)] underline underline-offset-4 whitespace-nowrap ui-ease focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[8px]"
             >
               {showAllCategories
                 ? t(locale, 'settings.showFewerCategories')
@@ -516,9 +535,9 @@ export default function SettingsModal({
             {visibleCategories.map((cat) => (
               <label
                 key={cat}
-                className="flex flex-col gap-1 bg-slate-50 rounded-lg p-2.5 border border-slate-100"
+                className="flex flex-col gap-1.5 bg-[var(--bg-subtle)]/60 rounded-[12px] p-2.5 min-w-0"
               >
-                <span className="text-xs font-medium text-slate-700 truncate">
+                <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                   {getCategoryLabel(cat, locale)}
                 </span>
                 <input
@@ -536,7 +555,7 @@ export default function SettingsModal({
                       e.currentTarget.blur();
                     }
                   }}
-                  className="w-full min-h-[44px] px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-md"
+                  className="w-full min-h-[44px] px-2.5 py-2 text-sm tabular-nums text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[8px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease"
                 />
               </label>
             ))}
@@ -544,12 +563,14 @@ export default function SettingsModal({
         </div>
 
         {/* Data Reset */}
-        <div className="space-y-2.5 pt-4 border-t border-slate-100">
-          <h3 className="text-sm font-bold text-slate-900">{t(locale, 'settings.resetTitle')}</h3>
+        <div className="space-y-3 pt-5 border-t border-[var(--border-subtle)]">
+          <h3 className="text-sm font-bold text-[var(--text-primary)]">
+            {t(locale, 'settings.resetTitle')}
+          </h3>
           {confirmClear ? (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900 space-y-2.5"
+              className="rounded-[12px] border border-red-200 bg-red-50 p-4 text-[13px] text-red-900 space-y-3"
             >
               <p className="font-semibold">{t(locale, 'settings.resetConfirm')}</p>
               <div className="flex flex-wrap gap-2">
@@ -563,14 +584,14 @@ export default function SettingsModal({
                       text: t(locale, 'settings.clearedMsg'),
                     });
                   }}
-                  className="min-h-[44px] px-3.5 py-2 font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] bg-red-600 text-white hover:bg-red-700 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-1"
                 >
                   {t(locale, 'settings.confirmClear')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
-                  className="min-h-[44px] px-3.5 py-2 font-semibold rounded-lg border border-red-200 bg-white text-red-900 hover:bg-red-100 transition-colors"
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-red-200 bg-[var(--bg-surface)] text-red-900 hover:bg-red-100 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
                 >
                   {t(locale, 'common.cancel')}
                 </button>
@@ -581,9 +602,9 @@ export default function SettingsModal({
               <button
                 type="button"
                 onClick={() => setConfirmClear(true)}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1.5"
+                className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
                 {t(locale, 'settings.clearKitchen')}
               </button>
             </div>
