@@ -63,15 +63,17 @@ export default function Modal({
           onClose();
         }
       }}
-      className={`fk-modal m-auto w-full bg-transparent p-0 border-0 max-w-none max-h-none overflow-visible hidden open:flex ${
+      className={`fk-modal ui-ease m-auto w-full bg-transparent p-0 border-0 max-w-none max-h-none overflow-visible hidden open:flex ${
         alignBottomOnMobile
           ? 'fixed inset-0 items-end sm:items-center justify-center sm:p-4'
           : 'fixed inset-0 items-center justify-center p-2 sm:p-4'
       }`}
     >
       <div
-        className={`w-full ${maxWidthClass} bg-white border border-slate-200 shadow-2xl flex flex-col max-h-[94vh] overflow-hidden overscroll-contain ${
-          alignBottomOnMobile ? 'rounded-t-3xl sm:rounded-2xl' : 'rounded-2xl'
+        className={`fk-modal-panel ui-ease w-full ${maxWidthClass} bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_4px_12px_-4px_rgba(15,23,42,0.08)] flex flex-col max-h-[94vh] overflow-hidden overscroll-contain ${
+          alignBottomOnMobile
+            ? 'rounded-t-[20px] sm:rounded-[var(--radius-panel)] origin-bottom sm:origin-center'
+            : 'rounded-[var(--radius-panel)] origin-center'
         }`}
       >
         {children}
@@ -79,3 +81,4 @@ export default function Modal({
     </dialog>
   );
 }
+

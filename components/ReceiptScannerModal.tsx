@@ -696,15 +696,24 @@ export default function ReceiptScannerModal({
     }
   };
 
+  const cropOpen = Boolean(showCropControls && imageDataUrl && canTransformImage);
+  const inputFieldClasses =
+    'w-full min-h-[44px] px-3 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease';
+  const tableFieldClasses =
+    'w-full min-h-[40px] px-2.5 py-1.5 text-[13px] text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[8px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease';
+
   return (
     <Modal ariaLabelledBy="scanner-modal-title" onClose={handleClose} maxWidthClass="max-w-5xl">
       {/* Modal Header */}
-      <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-200">
-        <div>
-          <h2 id="scanner-modal-title" className="text-lg font-bold text-slate-900">
+      <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-[var(--border-subtle)]">
+        <div className="min-w-0">
+          <h2
+            id="scanner-modal-title"
+            className="text-lg font-bold tracking-tight text-[var(--text-primary)]"
+          >
             {step === 'upload' ? t(locale, 'scan.titleUpload') : t(locale, 'scan.titleReview')}
           </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
+          <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
             {step === 'upload' ? t(locale, 'scan.subUpload') : t(locale, 'scan.subReview')}
           </p>
         </div>
@@ -712,25 +721,27 @@ export default function ReceiptScannerModal({
           type="button"
           onClick={handleClose}
           aria-label={t(locale, 'scan.closeAria')}
-          className="min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+          className="min-w-[44px] min-h-[44px] rounded-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center justify-center ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] shrink-0"
         >
-          <X className="w-5 h-5" />
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
       </div>
 
       {/* Step Indicator */}
-      <div className="flex items-center gap-3 px-5 py-1.5 bg-slate-50 border-b border-slate-200 text-xs font-medium overflow-x-auto">
+      <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0 px-3.5 sm:px-5 bg-[var(--bg-subtle)]/70 border-b border-[var(--border-subtle)] text-[13px] font-medium">
         <button
           type="button"
           disabled={isScanning}
           onClick={() => setStep('upload')}
-          className={`min-h-[44px] px-1 whitespace-nowrap disabled:opacity-50 ${
-            step === 'upload' ? 'text-teal-800 font-bold' : 'text-slate-600 hover:text-slate-900'
+          className={`min-h-[44px] px-0.5 sm:px-1 whitespace-nowrap border-b-2 transition-[color,border-color] duration-150 ui-ease disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            step === 'upload'
+              ? 'border-[var(--accent)] text-[var(--accent-ink)] font-semibold'
+              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           {t(locale, 'scan.step1')}
         </button>
-        <span className="text-slate-600" aria-hidden="true">
+        <span className="text-[var(--text-muted)]" aria-hidden="true">
           /
         </span>
         <button
@@ -739,12 +750,12 @@ export default function ReceiptScannerModal({
           onClick={() => {
             if (canOpenReview) setStep('review');
           }}
-          className={`min-h-[44px] px-1 whitespace-nowrap disabled:opacity-50 ${
+          className={`min-h-[44px] px-0.5 sm:px-1 whitespace-nowrap border-b-2 transition-[color,border-color] duration-150 ui-ease disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             step === 'review'
-              ? 'text-teal-800 font-bold'
+              ? 'border-[var(--accent)] text-[var(--accent-ink)] font-semibold'
               : canOpenReview
-                ? 'text-slate-600 hover:text-slate-900'
-                : 'text-slate-600'
+                ? 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                : 'border-transparent text-[var(--text-muted)]'
           }`}
         >
           {t(locale, 'scan.step2')}
@@ -756,17 +767,17 @@ export default function ReceiptScannerModal({
         {scanError && (
           <div
             role="alert"
-            className="mb-4 flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800"
+            className="mb-4 flex items-start gap-2.5 rounded-[12px] bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-900"
           >
-            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            <div className="flex-1">{scanError}</div>
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="flex-1 min-w-0">{scanError}</div>
           </div>
         )}
 
         {step === 'upload' ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
             {/* Left: Dropzone + Camera + Manual Entry */}
-            <div className="lg:col-span-5 flex flex-col gap-4">
+            <div className="lg:col-span-5 flex flex-col gap-4 min-w-0">
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -778,24 +789,26 @@ export default function ReceiptScannerModal({
                   setIsDraggingFile(false);
                   if (!isScanning) handleFileSelected(e.dataTransfer.files?.[0]);
                 }}
-                className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
+                className={`rounded-[14px] border-2 border-dashed p-5 sm:p-6 text-center transition-[border-color,background-color] duration-150 ui-ease ${
                   isDraggingFile
-                    ? 'border-teal-600 bg-teal-50/70'
-                    : 'border-slate-300 bg-slate-50/60 hover:border-slate-400'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]/50 hover:border-slate-400'
                 }`}
               >
-                <Upload className="w-8 h-8 text-teal-700 mx-auto mb-2.5" aria-hidden="true" />
-                <p className="text-sm font-semibold text-slate-900">
+                <Upload className="w-8 h-8 text-[var(--accent)] mx-auto mb-2.5" aria-hidden="true" />
+                <p className="text-sm font-semibold text-[var(--text-primary)]">
                   {t(locale, 'scan.dropzoneTitle')}
                 </p>
-                <p className="text-xs text-slate-600 mt-1">{t(locale, 'scan.dropzoneSub')}</p>
+                <p className="text-[13px] text-[var(--text-secondary)] mt-1">
+                  {t(locale, 'scan.dropzoneSub')}
+                </p>
 
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                   <button
                     type="button"
                     disabled={isScanning}
                     onClick={() => fileInputRef.current?.click()}
-                    className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-4 py-2 text-[13px] font-semibold rounded-[10px] bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
                   >
                     <Upload className="w-4 h-4" aria-hidden="true" />
                     {t(locale, 'scan.uploadPhoto')}
@@ -804,7 +817,7 @@ export default function ReceiptScannerModal({
                     type="button"
                     disabled={isScanning}
                     onClick={() => cameraInputRef.current?.click()}
-                    className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-4 py-2 text-[13px] font-semibold rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-45 inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
                     <Camera className="w-4 h-4" aria-hidden="true" />
                     {t(locale, 'scan.takePhoto')}
@@ -838,7 +851,7 @@ export default function ReceiptScannerModal({
                 <p
                   role="status"
                   aria-live="polite"
-                  className="text-xs font-medium text-slate-600 px-1"
+                  className="text-[13px] font-medium text-[var(--text-secondary)] px-1"
                 >
                   {t(locale, 'scan.quotaLoading')}
                 </p>
@@ -848,7 +861,7 @@ export default function ReceiptScannerModal({
                 <p
                   role="status"
                   aria-live="polite"
-                  className="text-xs font-medium text-slate-700 tabular-nums px-1"
+                  className="text-[13px] font-medium text-[var(--text-primary)] tabular-nums px-1"
                 >
                   {t(locale, 'scan.quotaRemaining', {
                     remaining: quotaState.remaining,
@@ -861,7 +874,7 @@ export default function ReceiptScannerModal({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-medium text-amber-950 tabular-nums"
+                  className="flex items-start gap-2 rounded-[12px] bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[13px] font-medium text-amber-950 tabular-nums"
                 >
                   <AlertTriangle
                     className="w-4 h-4 text-amber-800 shrink-0 mt-0.5"
@@ -871,8 +884,8 @@ export default function ReceiptScannerModal({
                 </div>
               )}
 
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5">
-                <p className="font-semibold text-slate-800">
+              <div className="rounded-[12px] bg-[var(--bg-subtle)]/70 p-3.5 text-[13px] text-[var(--text-secondary)] space-y-1">
+                <p className="font-semibold text-[var(--text-primary)]">
                   {t(locale, 'scan.sortingRulesTitle')}
                 </p>
                 <p>{t(locale, 'scan.sortingRulesBody')}</p>
@@ -882,16 +895,16 @@ export default function ReceiptScannerModal({
                 type="button"
                 disabled={isScanning}
                 onClick={handleManualEntryStart}
-                className="min-h-[44px] text-xs font-semibold text-teal-800 hover:text-teal-950 disabled:opacity-45 underline underline-offset-2 text-left"
+                className="min-h-[44px] px-1 text-[13px] font-semibold text-[var(--accent-ink)] hover:text-[var(--accent-hover)] disabled:opacity-45 underline underline-offset-4 text-left ui-ease focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[8px] self-start"
               >
                 {t(locale, 'scan.manualEntryLink')}
               </button>
             </div>
 
             {/* Right: Image Preview with Real Rotate & Crop Controls */}
-            <div className="lg:col-span-7 flex flex-col rounded-2xl border border-slate-200 bg-slate-50/80 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white border-b border-slate-200">
-                <span className="text-xs font-semibold text-slate-700 truncate max-w-[200px]">
+            <div className="lg:col-span-7 flex flex-col rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 overflow-hidden min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]">
+                <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate max-w-[200px]">
                   {imageFileName || t(locale, 'scan.previewPlaceholder')}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -900,87 +913,99 @@ export default function ReceiptScannerModal({
                     disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
                     onClick={() => handleRotate(-90)}
                     aria-label={t(locale, 'scan.rotateLeftAria')}
-                    className="min-h-[44px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+                    className="min-h-[44px] px-3 py-2 text-[13px] font-medium rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] disabled:opacity-40 inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t(locale, 'scan.rotateLeft')}
+                    <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{t(locale, 'scan.rotateLeft')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={!imageDataUrl || isScanning || isRotating || !canTransformImage}
                     onClick={() => handleRotate(90)}
                     aria-label={t(locale, 'scan.rotateRightAria')}
-                    className="min-h-[44px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+                    className="min-h-[44px] px-3 py-2 text-[13px] font-medium rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] disabled:opacity-40 inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
-                    <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t(locale, 'scan.rotateRight')}
+                    <RotateCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{t(locale, 'scan.rotateRight')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={!imageDataUrl || isScanning || !canTransformImage}
                     onClick={() => setShowCropControls((v) => !v)}
-                    aria-expanded={showCropControls}
-                    className={`min-h-[44px] px-3 py-2 text-xs font-medium rounded-lg border inline-flex items-center gap-1 disabled:opacity-40 transition-colors ${
-                      showCropControls
-                        ? 'bg-teal-700 text-white border-teal-700'
-                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
+                    aria-expanded={cropOpen}
+                    className={`min-h-[44px] px-3 py-2 text-[13px] font-medium rounded-[10px] border inline-flex items-center gap-1.5 disabled:opacity-40 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      cropOpen
+                        ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)]'
                     }`}
                   >
-                    <Crop className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t(locale, 'scan.crop')}
+                    <Crop className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{t(locale, 'scan.crop')}</span>
                   </button>
                 </div>
               </div>
 
-                {/* Preview Canvas Container */}
-                <div className="flex-1 min-h-[260px] max-h-[380px] flex items-center justify-center p-4 overflow-hidden relative">
-                  {imageDataUrl ? (
-                    canTransformImage ? (
-                      <div className="relative inline-flex items-center justify-center max-h-[340px]">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={imageDataUrl}
-                          alt={t(locale, 'scan.previewPlaceholder')}
-                          referrerPolicy="no-referrer"
-                          className="max-h-[330px] max-w-full object-contain rounded-lg shadow border border-slate-200"
+              {/* Preview Canvas Container */}
+              <div className="flex-1 min-h-[240px] sm:min-h-[260px] max-h-[380px] flex items-center justify-center p-4 overflow-hidden relative">
+                {imageDataUrl ? (
+                  canTransformImage ? (
+                    <div className="relative inline-flex items-center justify-center max-h-[340px] max-w-full">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imageDataUrl}
+                        alt={t(locale, 'scan.previewPlaceholder')}
+                        referrerPolicy="no-referrer"
+                        className="max-h-[330px] max-w-full object-contain rounded-[8px] shadow-sm border border-[var(--border-subtle)]"
+                      />
+                      {(showCropControls ||
+                        crop.top > 0 ||
+                        crop.bottom > 0 ||
+                        crop.left > 0 ||
+                        crop.right > 0) && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute border-2 border-[var(--accent)] bg-teal-600/10"
+                          style={{
+                            top: `${crop.top}%`,
+                            bottom: `${crop.bottom}%`,
+                            left: `${crop.left}%`,
+                            right: `${crop.right}%`,
+                          }}
                         />
-                        {(showCropControls ||
-                          crop.top > 0 ||
-                          crop.bottom > 0 ||
-                          crop.left > 0 ||
-                          crop.right > 0) && (
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute border-2 border-teal-500 bg-teal-500/10"
-                            style={{
-                              top: `${crop.top}%`,
-                              bottom: `${crop.bottom}%`,
-                              left: `${crop.left}%`,
-                              right: `${crop.right}%`,
-                            }}
-                          />
-                        )}
-                      </div>
-                    ) : (
-                      <div className="text-center text-slate-600 px-4 py-8 max-w-xs">
-                        <p className="text-sm font-semibold text-slate-800">{imageFileName}</p>
-                        <p className="text-xs mt-1">{t(locale, 'scan.heicNote')}</p>
-                      </div>
-                    )
-                  ) : (
-                    <div className="text-center text-slate-500 py-10">
-                      <ScanLine className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                      <p className="text-sm font-medium text-slate-600">
-                        {t(locale, 'scan.noImageTitle')}
-                      </p>
-                      <p className="text-xs mt-1">{t(locale, 'scan.noImageSub')}</p>
+                      )}
                     </div>
-                  )}
-                </div>
+                  ) : (
+                    <div className="text-center text-[var(--text-secondary)] px-4 py-8 max-w-xs">
+                      <p className="text-sm font-semibold text-[var(--text-primary)] break-all">
+                        {imageFileName}
+                      </p>
+                      <p className="text-[13px] mt-1">{t(locale, 'scan.heicNote')}</p>
+                    </div>
+                  )
+                ) : (
+                  <div className="text-center text-[var(--text-secondary)] py-10 px-4">
+                    <ScanLine
+                      className="w-10 h-10 mx-auto mb-2 text-[var(--text-muted)] opacity-60"
+                      aria-hidden="true"
+                    />
+                    <p className="text-sm font-medium text-[var(--text-primary)]">
+                      {t(locale, 'scan.noImageTitle')}
+                    </p>
+                    <p className="text-[13px] text-[var(--text-secondary)] mt-1">
+                      {t(locale, 'scan.noImageSub')}
+                    </p>
+                  </div>
+                )}
+              </div>
 
-                {/* Optional Crop Sliders */}
-                {showCropControls && imageDataUrl && canTransformImage && (
-                  <div className="px-4 py-3 bg-white border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              {/* Optional Crop Sliders (smooth CSS grid disclosure) */}
+              <div
+                className="collapsible ui-ease"
+                data-open={cropOpen ? 'true' : 'false'}
+                aria-hidden={!cropOpen}
+              >
+                <div className="collapsible-inner ui-ease">
+                  <div className="px-4 py-3 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] grid grid-cols-2 sm:grid-cols-4 gap-3 text-[13px]">
                     {(
                       [
                         ['top', 'scan.cropTop'],
@@ -989,245 +1014,422 @@ export default function ReceiptScannerModal({
                         ['right', 'scan.cropRight'],
                       ] as const
                     ).map(([edge, key]) => (
-                      <label key={edge} className="flex flex-col gap-1">
-                        <span className="font-medium text-slate-600">
+                      <label key={edge} className="flex flex-col gap-1.5 min-w-0">
+                        <span className="font-medium text-[var(--text-secondary)] tabular-nums">
                           {t(locale, key, { pct: crop[edge] })}
                         </span>
                         <input
                           type="range"
                           min={0}
                           max={40}
+                          disabled={!cropOpen}
                           value={crop[edge]}
                           onChange={(e) =>
                             setCrop((prev) => ({ ...prev, [edge]: Number(e.target.value) }))
                           }
-                          className="accent-teal-700"
+                          className="accent-[var(--accent)] min-h-[28px]"
                         />
                       </label>
                     ))}
                   </div>
-                )}
-
-                <div className="px-4 py-3 bg-white border-t border-slate-200 flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    disabled={
-                      isScanning ||
-                      (crop.top === 0 &&
-                        crop.bottom === 0 &&
-                        crop.left === 0 &&
-                        crop.right === 0)
-                    }
-                    onClick={() => setCrop(DEFAULT_CROP)}
-                    className="text-xs text-slate-600 hover:text-slate-900 disabled:opacity-40"
-                  >
-                    {t(locale, 'scan.resetCrop')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!imageDataUrl || isScanning || isRotating}
-                    onClick={handleRunScan}
-                    className="min-h-[42px] px-5 py-2 text-sm font-semibold rounded-xl bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-45 inline-flex items-center gap-2 transition-colors"
-                  >
-                    {isScanning ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        {t(locale, 'scan.readingReceipt')}
-                      </>
-                    ) : (
-                      <>
-                        <ScanLine className="w-4 h-4" />
-                        {t(locale, 'scan.scanReceiptBtn')}
-                      </>
-                    )}
-                  </button>
                 </div>
+              </div>
+
+              <div className="px-4 py-3 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  disabled={
+                    isScanning ||
+                    (crop.top === 0 &&
+                      crop.bottom === 0 &&
+                      crop.left === 0 &&
+                      crop.right === 0)
+                  }
+                  onClick={() => setCrop(DEFAULT_CROP)}
+                  className="min-h-[44px] px-3 py-2 text-[13px] font-medium rounded-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  {t(locale, 'scan.resetCrop')}
+                </button>
+                <button
+                  type="button"
+                  disabled={!imageDataUrl || isScanning || isRotating}
+                  onClick={handleRunScan}
+                  className="min-h-[44px] px-5 py-2 text-sm font-semibold rounded-[10px] bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-45 inline-flex items-center gap-2 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 whitespace-nowrap"
+                >
+                  {isScanning ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      {t(locale, 'scan.readingReceipt')}
+                    </>
+                  ) : (
+                    <>
+                      <ScanLine className="w-4 h-4" aria-hidden="true" />
+                      {t(locale, 'scan.scanReceiptBtn')}
+                    </>
+                  )}
+                </button>
               </div>
             </div>
-          ) : (
-            /* STEP 2: EDITABLE REVIEW */
-            <div className="space-y-4">
-              {/* Receipt Metadata Inputs */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-50 rounded-xl p-4 border border-slate-200">
-                <label className="flex flex-col gap-1 lg:col-span-2">
-                  <span className="text-xs font-medium text-slate-600">
-                    {t(locale, 'scan.storeName')}
-                  </span>
-                  <input
-                    type="text"
-                    value={draft.storeName}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, storeName: e.target.value }))}
-                    placeholder={t(locale, 'scan.storePlaceholder')}
-                    className="min-h-[44px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-slate-600">
-                    {t(locale, 'scan.purchaseDate')}
-                  </span>
-                  <input
-                    type="date"
-                    value={draft.purchaseDate}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, purchaseDate: e.target.value }))}
-                    className="min-h-[44px] px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-slate-600">
-                    {t(locale, 'scan.currency')}
-                  </span>
-                  <select
-                    value={draft.currency}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, currency: e.target.value }))}
-                    className="min-h-[44px] px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  >
-                    {currencyOptions.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-slate-600">
-                    {t(locale, 'scan.receiptTotal')}
-                  </span>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={receiptTotalDraft ?? String(draft.receiptTotal)}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setReceiptTotalDraft(raw);
-                      const trimmed = raw.trim();
-                      const parsed = trimmed === '' ? 0 : Number(trimmed);
-                      if (Number.isFinite(parsed) && parsed >= 0) {
-                        setDraft((prev) => ({ ...prev, receiptTotal: parsed }));
-                      }
-                    }}
-                    onBlur={() => setReceiptTotalDraft(null)}
-                    className="min-h-[44px] px-3 py-1.5 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </label>
-              </div>
+          </div>
+        ) : (
+          /* STEP 2: EDITABLE REVIEW */
+          <div className="space-y-4">
+            {/* Receipt Metadata Inputs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-[var(--bg-subtle)]/70 rounded-[12px] p-4">
+              <label className="flex flex-col gap-1.5 lg:col-span-2 min-w-0">
+                <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+                  {t(locale, 'scan.storeName')}
+                </span>
+                <input
+                  type="text"
+                  value={draft.storeName}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, storeName: e.target.value }))}
+                  placeholder={t(locale, 'scan.storePlaceholder')}
+                  className={inputFieldClasses}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 min-w-0">
+                <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+                  {t(locale, 'scan.purchaseDate')}
+                </span>
+                <input
+                  type="date"
+                  value={draft.purchaseDate}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, purchaseDate: e.target.value }))}
+                  className={`${inputFieldClasses} tabular-nums`}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 min-w-0">
+                <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+                  {t(locale, 'scan.currency')}
+                </span>
+                <select
+                  value={draft.currency}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, currency: e.target.value }))}
+                  className={`${inputFieldClasses} tabular-nums`}
+                >
+                  {currencyOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5 min-w-0">
+                <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+                  {t(locale, 'scan.receiptTotal')}
+                </span>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={receiptTotalDraft ?? String(draft.receiptTotal)}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setReceiptTotalDraft(raw);
+                    const trimmed = raw.trim();
+                    const parsed = trimmed === '' ? 0 : Number(trimmed);
+                    if (Number.isFinite(parsed) && parsed >= 0) {
+                      setDraft((prev) => ({ ...prev, receiptTotal: parsed }));
+                    }
+                  }}
+                  onBlur={() => setReceiptTotalDraft(null)}
+                  className={`${inputFieldClasses} tabular-nums`}
+                />
+              </label>
+            </div>
 
-              {/* Neutral Total Info Strip (R5: bags/discounts/rounding are skipped) */}
-              <div
-                data-testid="reconciliation-banner"
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 border text-xs sm:text-sm ${
-                  reconciliation.matches
-                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                    : 'bg-slate-50 border-slate-200 text-slate-700'
-                }`}
-              >
-                <div className="flex items-start gap-2">
-                  {reconciliation.matches ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  ) : (
-                    <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                  )}
-                  <span className="font-medium">
-                    {reconciliation.matches
-                      ? t(locale, 'scan.itemsSumMatch', {
-                          sum: formatMoney(reconciliation.itemsSum, draft.currency),
-                          total: formatMoney(reconciliation.receiptTotal, draft.currency),
-                        })
-                      : t(locale, 'scan.itemsSumDiff', {
-                          sum: formatMoney(reconciliation.itemsSum, draft.currency),
-                          total: formatMoney(reconciliation.receiptTotal, draft.currency),
-                          diff: formatMoney(Math.abs(reconciliation.difference), draft.currency),
-                        })}
-                  </span>
-                </div>
-                <span className="text-xs text-slate-600 whitespace-nowrap">
-                  <strong>{getLanguageLabel(draft.detectedLanguage, locale)}</strong>
+            {/* Neutral Total Info Strip (R5: bags/discounts/rounding are skipped) */}
+            <div
+              data-testid="reconciliation-banner"
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-[12px] px-4 py-3 text-[13px] sm:text-sm tabular-nums ${
+                reconciliation.matches
+                  ? 'bg-emerald-50 text-emerald-950'
+                  : 'bg-[var(--bg-subtle)]/70 text-[var(--text-primary)]'
+              }`}
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                {reconciliation.matches ? (
+                  <CheckCircle2
+                    className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Info
+                    className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="font-medium">
+                  {reconciliation.matches
+                    ? t(locale, 'scan.itemsSumMatch', {
+                        sum: formatMoney(reconciliation.itemsSum, draft.currency),
+                        total: formatMoney(reconciliation.receiptTotal, draft.currency),
+                      })
+                    : t(locale, 'scan.itemsSumDiff', {
+                        sum: formatMoney(reconciliation.itemsSum, draft.currency),
+                        total: formatMoney(reconciliation.receiptTotal, draft.currency),
+                        diff: formatMoney(Math.abs(reconciliation.difference), draft.currency),
+                      })}
                 </span>
               </div>
+              <span className="text-[13px] text-[var(--text-secondary)] whitespace-nowrap">
+                <strong className="text-[var(--text-primary)]">
+                  {getLanguageLabel(draft.detectedLanguage, locale)}
+                </strong>
+              </span>
+            </div>
 
-              {/* Mobile Stacked Review Cards (< 768px, I8) */}
-              <div className="md:hidden space-y-3">
-                {draft.items.map((row) => (
-                  <div
-                    key={row.id}
-                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 space-y-2">
-                        <label className="block">
-                          <span className="text-[11px] font-medium text-slate-600">
-                            {t(locale, 'scan.receiptPrintLabel')}
-                          </span>
-                          <input
-                            type="text"
-                            value={row.originalName}
-                            onChange={(e) =>
-                              updateLine(row.id, { originalName: e.target.value })
-                            }
-                            onBlur={() => inferCategoryOnBlur(row.id)}
-                            placeholder={t(locale, 'scan.receiptPrintPlaceholder')}
-                            className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-[11px] font-medium text-slate-600">
-                            {locale === 'vi'
-                              ? t(locale, 'scan.vietnameseNameLabel')
-                              : t(locale, 'scan.englishNameLabel')}
-                          </span>
-                          <input
-                            type="text"
-                            value={displayNameForRow(row)}
-                            onChange={(e) => updateDisplayName(row, e.target.value)}
-                            onBlur={() => inferCategoryOnBlur(row.id)}
-                            placeholder={
-                              locale === 'vi'
-                                ? t(locale, 'scan.vietnameseNamePlaceholder')
-                                : t(locale, 'scan.englishNamePlaceholder')
-                            }
-                            className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          />
-                        </label>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLine(row.id)}
-                        aria-label={t(locale, 'scan.removeLineAria', {
-                          name: displayNameForRow(row) || row.originalName || 'item',
-                        })}
-                        className="min-w-[44px] min-h-[44px] rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors shrink-0 mt-4"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">
-                          {t(locale, 'scan.colQty')}
+            {/* Mobile Stacked Review Items (< 768px, I8) */}
+            <div className="md:hidden space-y-3">
+              {draft.items.map((row) => (
+                <div
+                  key={row.id}
+                  className="rounded-[12px] bg-[var(--bg-subtle)]/60 p-3.5 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 space-y-2.5 min-w-0">
+                      <label className="block space-y-1">
+                        <span className="block text-[13px] font-medium text-[var(--text-secondary)]">
+                          {t(locale, 'scan.receiptPrintLabel')}
                         </span>
+                        <input
+                          type="text"
+                          value={row.originalName}
+                          onChange={(e) =>
+                            updateLine(row.id, { originalName: e.target.value })
+                          }
+                          onBlur={() => inferCategoryOnBlur(row.id)}
+                          placeholder={t(locale, 'scan.receiptPrintPlaceholder')}
+                          className={inputFieldClasses}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="block text-[13px] font-medium text-[var(--text-secondary)]">
+                          {locale === 'vi'
+                            ? t(locale, 'scan.vietnameseNameLabel')
+                            : t(locale, 'scan.englishNameLabel')}
+                        </span>
+                        <input
+                          type="text"
+                          value={displayNameForRow(row)}
+                          onChange={(e) => updateDisplayName(row, e.target.value)}
+                          onBlur={() => inferCategoryOnBlur(row.id)}
+                          placeholder={
+                            locale === 'vi'
+                              ? t(locale, 'scan.vietnameseNamePlaceholder')
+                              : t(locale, 'scan.englishNamePlaceholder')
+                          }
+                          className={inputFieldClasses}
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLine(row.id)}
+                      aria-label={t(locale, 'scan.removeLineAria', {
+                        name: displayNameForRow(row) || row.originalName || 'item',
+                      })}
+                      className="min-w-[44px] min-h-[44px] rounded-[10px] text-[var(--text-secondary)] hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 shrink-0 mt-5"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="block space-y-1 min-w-0">
+                      <span className="block text-[13px] font-medium text-[var(--text-secondary)]">
+                        {t(locale, 'scan.colQty')}
+                      </span>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0.01"
+                        value={getNumericInputValue(row.id, 'quantity', row.quantity)}
+                        onChange={(e) =>
+                          handleLineNumericChange(row.id, 'quantity', e.target.value)
+                        }
+                        onBlur={() => clearNumericDraftKeys(`${row.id}:quantity`)}
+                        className={`${inputFieldClasses} tabular-nums`}
+                      />
+                    </label>
+                    <label className="block space-y-1 min-w-0">
+                      <span className="block text-[13px] font-medium text-[var(--text-secondary)]">
+                        {t(locale, 'scan.colUnit')}
+                      </span>
+                      <select
+                        value={row.unit}
+                        onChange={(e) =>
+                          updateLine(row.id, { unit: e.target.value as GroceryUnit })
+                        }
+                        className={inputFieldClasses}
+                      >
+                        {VALID_UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {getUnitLabel(u, locale)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="block space-y-1 min-w-0">
+                      <span className="block text-[13px] font-medium text-[var(--text-secondary)]">
+                        {t(locale, 'scan.colUnitPrice')}
+                      </span>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={getNumericInputValue(row.id, 'unitPrice', row.unitPrice)}
+                        onChange={(e) =>
+                          handleLineNumericChange(row.id, 'unitPrice', e.target.value)
+                        }
+                        onBlur={() => clearNumericDraftKeys(`${row.id}:unitPrice`)}
+                        className={`${inputFieldClasses} tabular-nums`}
+                      />
+                    </label>
+                    <label className="block space-y-1 min-w-0">
+                      <span className="block text-[13px] font-medium text-[var(--text-secondary)]">
+                        {t(locale, 'scan.colLineTotal')}
+                      </span>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={getNumericInputValue(row.id, 'lineTotal', row.lineTotal)}
+                        onChange={(e) =>
+                          handleLineNumericChange(row.id, 'lineTotal', e.target.value)
+                        }
+                        onBlur={() => clearNumericDraftKeys(`${row.id}:lineTotal`)}
+                        className={`${inputFieldClasses} tabular-nums font-semibold`}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="block space-y-1 min-w-0">
+                      <span className="block text-[13px] font-medium text-[var(--text-secondary)]">
+                        {t(locale, 'scan.colStorage')}
+                      </span>
+                      <select
+                        value={row.location}
+                        onChange={(e) =>
+                          updateLine(row.id, { location: e.target.value as StorageLocation })
+                        }
+                        className={inputFieldClasses}
+                      >
+                        <option value="FRIDGE">{t(locale, 'scan.storageFridge')}</option>
+                        <option value="FREEZER">{t(locale, 'scan.storageFreezer')}</option>
+                        <option value="CABINET">{t(locale, 'scan.storageCabinet')}</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1 min-w-0">
+                      <span className="block text-[13px] font-medium text-[var(--text-secondary)]">
+                        {t(locale, 'scan.colCategory')}
+                      </span>
+                      <select
+                        value={row.category}
+                        onChange={(e) =>
+                          updateLine(row.id, { category: e.target.value as FoodCategory })
+                        }
+                        className={inputFieldClasses}
+                      >
+                        {VALID_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {getCategoryLabel(c, locale)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Editable Line Items Table (>= 768px) */}
+            <div className="hidden md:block border border-[var(--border-subtle)] rounded-[12px] overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[900px]">
+                <thead>
+                  <tr className="bg-[var(--bg-subtle)]/70 border-b border-[var(--border-subtle)] text-[13px] font-semibold text-[var(--text-secondary)]">
+                    <th className="py-2.5 px-3 min-w-[175px]">
+                      {t(locale, 'scan.receiptPrintLabel')}
+                    </th>
+                    <th className="py-2.5 px-3 min-w-[175px]">
+                      {t(locale, 'scan.colProductName')}
+                    </th>
+                    <th className="py-2.5 px-2 w-20 text-right">{t(locale, 'scan.colQty')}</th>
+                    <th className="py-2.5 px-2 w-24">{t(locale, 'scan.colUnit')}</th>
+                    <th className="py-2.5 px-2 w-24 text-right">
+                      {t(locale, 'scan.colUnitPrice')}
+                    </th>
+                    <th className="py-2.5 px-2 w-24 text-right">
+                      {t(locale, 'scan.colLineTotal')}
+                    </th>
+                    <th className="py-2.5 px-2 w-28">{t(locale, 'scan.colStorage')}</th>
+                    <th className="py-2.5 px-2 w-36">{t(locale, 'scan.colCategory')}</th>
+                    <th className="py-2.5 px-2 w-16 text-center">
+                      {t(locale, 'scan.colAction')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)] text-sm">
+                  {draft.items.map((row) => (
+                    <tr
+                      key={row.id}
+                      className="hover:bg-[var(--bg-subtle)]/40 transition-[background-color] duration-150 ui-ease"
+                    >
+                      <td className="py-2 px-3">
+                        <input
+                          type="text"
+                          aria-label={t(locale, 'scan.receiptPrintLabel')}
+                          value={row.originalName}
+                          onChange={(e) =>
+                            updateLine(row.id, { originalName: e.target.value })
+                          }
+                          onBlur={() => inferCategoryOnBlur(row.id)}
+                          placeholder={t(locale, 'scan.receiptPrintPlaceholder')}
+                          className={tableFieldClasses}
+                        />
+                      </td>
+                      <td className="py-2 px-3">
+                        <input
+                          type="text"
+                          aria-label={t(locale, 'scan.colProductName')}
+                          value={displayNameForRow(row)}
+                          onChange={(e) => updateDisplayName(row, e.target.value)}
+                          onBlur={() => inferCategoryOnBlur(row.id)}
+                          placeholder={
+                            locale === 'vi'
+                              ? t(locale, 'scan.vietnameseNamePlaceholder')
+                              : t(locale, 'scan.englishNamePlaceholder')
+                          }
+                          className={tableFieldClasses}
+                        />
+                      </td>
+                      <td className="py-2 px-2">
                         <input
                           type="number"
                           step="any"
                           min="0.01"
+                          aria-label={t(locale, 'scan.colQty')}
                           value={getNumericInputValue(row.id, 'quantity', row.quantity)}
                           onChange={(e) =>
                             handleLineNumericChange(row.id, 'quantity', e.target.value)
                           }
                           onBlur={() => clearNumericDraftKeys(`${row.id}:quantity`)}
-                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-lg"
+                          className={`${tableFieldClasses} text-right tabular-nums`}
                         />
-                      </label>
-                      <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">
-                          {t(locale, 'scan.colUnit')}
-                        </span>
+                      </td>
+                      <td className="py-2 px-2">
                         <select
+                          aria-label={t(locale, 'scan.colUnit')}
                           value={row.unit}
                           onChange={(e) =>
                             updateLine(row.id, { unit: e.target.value as GroceryUnit })
                           }
-                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                          className={`${tableFieldClasses} px-1.5`}
                         >
                           {VALID_UNITS.map((u) => (
                             <option key={u} value={u}>
@@ -1235,71 +1437,61 @@ export default function ReceiptScannerModal({
                             </option>
                           ))}
                         </select>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">
-                          {t(locale, 'scan.colUnitPrice')}
-                        </span>
+                      </td>
+                      <td className="py-2 px-2">
                         <input
                           type="number"
                           step="any"
                           min="0"
+                          aria-label={t(locale, 'scan.colUnitPrice')}
                           value={getNumericInputValue(row.id, 'unitPrice', row.unitPrice)}
                           onChange={(e) =>
                             handleLineNumericChange(row.id, 'unitPrice', e.target.value)
                           }
                           onBlur={() => clearNumericDraftKeys(`${row.id}:unitPrice`)}
-                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-lg"
+                          className={`${tableFieldClasses} text-right tabular-nums`}
                         />
-                      </label>
-                      <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">
-                          {t(locale, 'scan.colLineTotal')}
-                        </span>
+                      </td>
+                      <td className="py-2 px-2">
                         <input
                           type="number"
                           step="any"
                           min="0"
+                          aria-label={t(locale, 'scan.colLineTotal')}
                           value={getNumericInputValue(row.id, 'lineTotal', row.lineTotal)}
                           onChange={(e) =>
                             handleLineNumericChange(row.id, 'lineTotal', e.target.value)
                           }
                           onBlur={() => clearNumericDraftKeys(`${row.id}:lineTotal`)}
-                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs font-mono tabular-nums font-semibold border border-slate-200 rounded-lg"
+                          className={`${tableFieldClasses} text-right tabular-nums font-semibold`}
                         />
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">
-                          {t(locale, 'scan.colStorage')}
-                        </span>
+                      </td>
+                      <td className="py-2 px-2">
                         <select
+                          aria-label={t(locale, 'scan.colStorage')}
                           value={row.location}
                           onChange={(e) =>
-                            updateLine(row.id, { location: e.target.value as StorageLocation })
+                            updateLine(row.id, {
+                              location: e.target.value as StorageLocation,
+                            })
                           }
-                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                          className={`${tableFieldClasses} px-1.5`}
                         >
                           <option value="FRIDGE">{t(locale, 'scan.storageFridge')}</option>
                           <option value="FREEZER">{t(locale, 'scan.storageFreezer')}</option>
                           <option value="CABINET">{t(locale, 'scan.storageCabinet')}</option>
                         </select>
-                      </label>
-                      <label className="block">
-                        <span className="text-[11px] font-medium text-slate-600">
-                          {t(locale, 'scan.colCategory')}
-                        </span>
+                      </td>
+                      <td className="py-2 px-2">
                         <select
+                          aria-label={t(locale, 'scan.colCategory')}
                           value={row.category}
                           onChange={(e) =>
-                            updateLine(row.id, { category: e.target.value as FoodCategory })
+                            updateLine(row.id, {
+                              category: e.target.value as FoodCategory,
+                            })
                           }
-                          className="mt-0.5 w-full min-h-[44px] px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                          className={`${tableFieldClasses} px-1.5`}
                         >
                           {VALID_CATEGORIES.map((c) => (
                             <option key={c} value={c}>
@@ -1307,254 +1499,100 @@ export default function ReceiptScannerModal({
                             </option>
                           ))}
                         </select>
-                      </label>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Desktop Editable Line Items Table (>= 768px) */}
-              <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[880px]">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                      <th className="py-2.5 px-3 min-w-[175px]">
-                        {t(locale, 'scan.receiptPrintLabel')}
-                      </th>
-                      <th className="py-2.5 px-3 min-w-[175px]">
-                        {t(locale, 'scan.colProductName')}
-                      </th>
-                      <th className="py-2.5 px-2 w-16 text-right">{t(locale, 'scan.colQty')}</th>
-                      <th className="py-2.5 px-2 w-20">{t(locale, 'scan.colUnit')}</th>
-                      <th className="py-2.5 px-2 w-24 text-right">
-                        {t(locale, 'scan.colUnitPrice')}
-                      </th>
-                      <th className="py-2.5 px-2 w-24 text-right">
-                        {t(locale, 'scan.colLineTotal')}
-                      </th>
-                      <th className="py-2.5 px-2 w-28">{t(locale, 'scan.colStorage')}</th>
-                      <th className="py-2.5 px-2 w-32">{t(locale, 'scan.colCategory')}</th>
-                      <th className="py-2.5 px-2 w-16 text-center">
-                        {t(locale, 'scan.colAction')}
-                      </th>
+                      </td>
+                      <td className="py-2 px-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLine(row.id)}
+                          aria-label={t(locale, 'scan.removeLineAria', {
+                            name: displayNameForRow(row) || row.originalName || 'item',
+                          })}
+                          className="min-w-[44px] min-h-[44px] rounded-[10px] text-[var(--text-secondary)] hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {draft.items.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50/70">
-                        <td className="py-2 px-3">
-                          <input
-                            type="text"
-                            aria-label={t(locale, 'scan.receiptPrintLabel')}
-                            value={row.originalName}
-                            onChange={(e) =>
-                              updateLine(row.id, { originalName: e.target.value })
-                            }
-                            onBlur={() => inferCategoryOnBlur(row.id)}
-                            placeholder={t(locale, 'scan.receiptPrintPlaceholder')}
-                            className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          />
-                        </td>
-                        <td className="py-2 px-3">
-                          <input
-                            type="text"
-                            aria-label={t(locale, 'scan.colProductName')}
-                            value={displayNameForRow(row)}
-                            onChange={(e) => updateDisplayName(row, e.target.value)}
-                            onBlur={() => inferCategoryOnBlur(row.id)}
-                            placeholder={
-                              locale === 'vi'
-                                ? t(locale, 'scan.vietnameseNamePlaceholder')
-                                : t(locale, 'scan.englishNamePlaceholder')
-                            }
-                            className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          />
-                        </td>
-                        <td className="py-2 px-2">
-                          <input
-                            type="number"
-                            step="any"
-                            min="0.01"
-                            aria-label={t(locale, 'scan.colQty')}
-                            value={getNumericInputValue(row.id, 'quantity', row.quantity)}
-                            onChange={(e) =>
-                              handleLineNumericChange(row.id, 'quantity', e.target.value)
-                            }
-                            onBlur={() => clearNumericDraftKeys(`${row.id}:quantity`)}
-                            className="w-full px-2 py-1.5 text-xs text-right font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          />
-                        </td>
-                        <td className="py-2 px-2">
-                          <select
-                            aria-label={t(locale, 'scan.colUnit')}
-                            value={row.unit}
-                            onChange={(e) =>
-                              updateLine(row.id, { unit: e.target.value as GroceryUnit })
-                            }
-                            className="w-full px-1.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          >
-                            {VALID_UNITS.map((u) => (
-                              <option key={u} value={u}>
-                                {getUnitLabel(u, locale)}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-2 px-2">
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            aria-label={t(locale, 'scan.colUnitPrice')}
-                            value={getNumericInputValue(row.id, 'unitPrice', row.unitPrice)}
-                            onChange={(e) =>
-                              handleLineNumericChange(row.id, 'unitPrice', e.target.value)
-                            }
-                            onBlur={() => clearNumericDraftKeys(`${row.id}:unitPrice`)}
-                            className="w-full px-2 py-1.5 text-xs text-right font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          />
-                        </td>
-                        <td className="py-2 px-2">
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            aria-label={t(locale, 'scan.colLineTotal')}
-                            value={getNumericInputValue(row.id, 'lineTotal', row.lineTotal)}
-                            onChange={(e) =>
-                              handleLineNumericChange(row.id, 'lineTotal', e.target.value)
-                            }
-                            onBlur={() => clearNumericDraftKeys(`${row.id}:lineTotal`)}
-                            className="w-full px-2 py-1.5 text-xs text-right font-mono tabular-nums font-semibold border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          />
-                        </td>
-                        <td className="py-2 px-2">
-                          <select
-                            aria-label={t(locale, 'scan.colStorage')}
-                            value={row.location}
-                            onChange={(e) =>
-                              updateLine(row.id, {
-                                location: e.target.value as StorageLocation,
-                              })
-                            }
-                            className="w-full px-1.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          >
-                            <option value="FRIDGE">{t(locale, 'scan.storageFridge')}</option>
-                            <option value="FREEZER">{t(locale, 'scan.storageFreezer')}</option>
-                            <option value="CABINET">{t(locale, 'scan.storageCabinet')}</option>
-                          </select>
-                        </td>
-                        <td className="py-2 px-2">
-                          <select
-                            aria-label={t(locale, 'scan.colCategory')}
-                            value={row.category}
-                            onChange={(e) =>
-                              updateLine(row.id, {
-                                category: e.target.value as FoodCategory,
-                              })
-                            }
-                            className="w-full px-1.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-                          >
-                            {VALID_CATEGORIES.map((c) => (
-                              <option key={c} value={c}>
-                                {getCategoryLabel(c, locale)}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-2 px-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteLine(row.id)}
-                            aria-label={t(locale, 'scan.removeLineAria', {
-                              name: displayNameForRow(row) || row.originalName || 'item',
-                            })}
-                            className="min-w-[36px] min-h-[36px] rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center justify-center transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleAddBlankLine}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-teal-800 border border-teal-200 bg-teal-50/70 hover:bg-teal-100 rounded-lg inline-flex items-center gap-1.5 transition-colors"
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                {t(locale, 'scan.addMissingItem')}
-              </button>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
-        </div>
 
-        {/* Footer Actions */}
-        {step === 'review' && (
-          <div className="bg-slate-50 border-t border-slate-200">
-            {duplicateMatch && (
-              <div
-                role="alert"
-                className="px-5 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-amber-950"
-              >
-                <div className="flex items-start gap-2 min-w-0">
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>
-                    {t(locale, 'scan.duplicateAlert', {
-                      store: duplicateMatch.storeName,
-                      date: duplicateMatch.purchaseDate,
-                      total: formatMoney(duplicateMatch.receiptTotal, duplicateMatch.currency),
-                    })}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleConfirm(true)}
-                    className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-amber-700 text-white hover:bg-amber-800 transition-colors"
-                  >
-                    {t(locale, 'scan.addAnyway')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDuplicateMatch(null)}
-                    className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg border border-amber-300 bg-white text-amber-950 hover:bg-amber-100 transition-colors"
-                  >
-                    {t(locale, 'common.cancel')}
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setDuplicateMatch(null);
-                  setStep('upload');
-                }}
-                className="min-h-[44px] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors"
-              >
-                {t(locale, 'scan.backToPhoto')}
-              </button>
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-slate-600 font-mono tabular-nums hidden sm:inline">
-                  {t(locale, 'common.itemsCount', { count: draft.items.length })} ·{' '}
-                  {formatMoney(reconciliation.itemsSum, draft.currency)}
+            <button
+              type="button"
+              onClick={handleAddBlankLine}
+              className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold text-[var(--accent-ink)] border border-[var(--accent-border)] bg-[var(--accent-soft)] hover:bg-teal-100 rounded-[10px] inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              {t(locale, 'scan.addMissingItem')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Footer Actions */}
+      {step === 'review' && (
+        <div className="bg-[var(--bg-subtle)]/60 border-t border-[var(--border-subtle)]">
+          {duplicateMatch && (
+            <div
+              role="alert"
+              className="px-5 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3 text-[13px] sm:text-sm text-amber-950"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  {t(locale, 'scan.duplicateAlert', {
+                    store: duplicateMatch.storeName,
+                    date: duplicateMatch.purchaseDate,
+                    total: formatMoney(duplicateMatch.receiptTotal, duplicateMatch.currency),
+                  })}
                 </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleConfirm(false)}
-                  className="min-h-[44px] px-5 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap"
+                  onClick={() => handleConfirm(true)}
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] bg-amber-700 text-white hover:bg-amber-800 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-1"
                 >
-                  {t(locale, 'scan.confirmStock', { count: draft.items.length })}
+                  {t(locale, 'scan.addAnyway')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDuplicateMatch(null)}
+                  className="min-h-[44px] px-3.5 py-2 text-[13px] font-semibold rounded-[10px] border border-amber-300 bg-[var(--bg-surface)] text-amber-950 hover:bg-amber-100 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+                >
+                  {t(locale, 'common.cancel')}
                 </button>
               </div>
             </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+            <button
+              type="button"
+              onClick={() => {
+                setDuplicateMatch(null);
+                setStep('upload');
+              }}
+              className="min-h-[44px] px-4 py-2 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] rounded-[10px] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              {t(locale, 'scan.backToPhoto')}
+            </button>
+            <div className="flex items-center gap-3">
+              <span className="text-[13px] text-[var(--text-secondary)] tabular-nums hidden sm:inline">
+                {t(locale, 'common.itemsCount', { count: draft.items.length })} ·{' '}
+                {formatMoney(reconciliation.itemsSum, draft.currency)}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleConfirm(false)}
+                className="min-h-[44px] px-5 py-2 text-sm font-semibold rounded-[10px] bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] ui-ease fk-press whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
+              >
+                {t(locale, 'scan.confirmStock', { count: draft.items.length })}
+              </button>
+            </div>
           </div>
-        )}
+        </div>
+      )}
     </Modal>
   );
 }

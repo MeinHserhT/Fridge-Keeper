@@ -66,12 +66,21 @@ export async function signInWithFirebaseGoogle(): Promise<FirebaseSignInResult> 
     throw new FirebaseAuthUiError(code, err instanceof Error ? err.message : code);
   }
 
-  const res = await fetch('/api/auth/session', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    cache: 'no-store',
-    body: JSON.stringify({ idToken }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ idToken }),
+    });
+  } catch (err) {
+    await authMod.signOut(auth).catch(() => {});
+    throw new FirebaseAuthUiError(
+      'NETWORK_ERROR',
+      err instanceof Error ? err.message : 'Network error during sign-in.'
+    );
+  }
 
   const data = (await res.json().catch(() => ({}))) as {
     authenticated?: boolean;

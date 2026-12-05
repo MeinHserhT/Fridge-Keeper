@@ -18,23 +18,27 @@ export default function AppError({
   }, []);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F6F8F9] p-4">
+    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-page)] p-4">
       <div
         role="alert"
-        className="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-4"
+        className="w-full max-w-md bg-[var(--bg-surface)] rounded-[var(--radius-panel)] border border-[var(--border-subtle)] shadow-[0_1px_3px_rgba(15,23,42,0.05),0_8px_24px_-8px_rgba(15,23,42,0.07)] p-6 sm:p-7 text-center space-y-5"
       >
-        <div className="w-12 h-12 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center mx-auto">
-          <AlertTriangle className="w-6 h-6 text-red-600" aria-hidden="true" />
+        <div className="w-12 h-12 rounded-[var(--radius-control)] bg-red-50 border border-red-200 flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-6 h-6 text-red-700" aria-hidden="true" />
         </div>
-        <div className="space-y-1">
-          <h1 className="text-lg font-bold text-slate-900">{t(locale, 'error.title')}</h1>
-          <p className="text-sm text-slate-600">{t(locale, 'error.body')}</p>
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-extrabold tracking-tight text-balance text-[var(--text-primary)]">
+            {t(locale, 'error.title')}
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            {t(locale, 'error.body')}
+          </p>
         </div>
-        <div className="flex items-center justify-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
           <button
             type="button"
             onClick={reset}
-            className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl bg-teal-700 text-white hover:bg-teal-800 inline-flex items-center gap-2 transition-colors"
+            className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-[var(--radius-control)] bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] inline-flex items-center gap-2 fk-press ui-ease focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
           >
             <RotateCcw className="w-4 h-4" aria-hidden="true" />
             {t(locale, 'error.tryAgain')}
@@ -42,7 +46,7 @@ export default function AppError({
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors"
+            className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] fk-press ui-ease focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
           >
             {t(locale, 'error.reloadPage')}
           </button>
@@ -51,3 +55,4 @@ export default function AppError({
     </div>
   );
 }
+

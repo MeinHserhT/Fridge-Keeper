@@ -174,19 +174,21 @@ export function verifySessionToken(
     !payload ||
     typeof payload.email !== 'string' ||
     typeof payload.uid !== 'string' ||
-    typeof payload.exp !== 'number'
+    typeof payload.exp !== 'number' ||
+    !Number.isFinite(payload.exp)
   ) {
     return null;
   }
   if (payload.exp <= nowSec) return null;
 
   const email = payload.email.trim().toLowerCase();
-  if (!email.includes('@')) return null;
+  const uid = payload.uid.trim();
+  if (!email.includes('@') || !uid) return null;
 
   return {
     email,
     name: typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : email,
-    uid: payload.uid,
+    uid,
   };
 }
 
@@ -274,15 +276,21 @@ export async function verifyFirebaseIdToken(
     throw new Error('Unsupported Firebase ID token header.');
   }
 
+  const readOwnCert = (certs: Record<string, string>, kid: string): string | undefined => {
+    if (!Object.prototype.hasOwnProperty.call(certs, kid)) return undefined;
+    const candidate = certs[kid];
+    return typeof candidate === 'string' && candidate ? candidate : undefined;
+  };
+
   let certPem: string | undefined;
   if (opts?.certs) {
-    certPem = opts.certs[header.kid];
+    certPem = readOwnCert(opts.certs, header.kid);
   } else {
     let certs = await fetchFirebaseCerts(false);
-    certPem = certs[header.kid];
+    certPem = readOwnCert(certs, header.kid);
     if (!certPem) {
       certs = await fetchFirebaseCerts(true);
-      certPem = certs[header.kid];
+      certPem = readOwnCert(certs, header.kid);
     }
   }
 
@@ -299,13 +307,21 @@ export async function verifyFirebaseIdToken(
   }
 
   const nowSec = opts?.nowSec ?? Math.floor(Date.now() / 1000);
-  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) {
     throw new Error('Firebase ID token has expired.');
   }
-  if (typeof payload.iat !== 'number' || payload.iat > nowSec + CLOCK_SKEW_SECONDS) {
+  if (
+    typeof payload.iat !== 'number' ||
+    !Number.isFinite(payload.iat) ||
+    payload.iat > nowSec + CLOCK_SKEW_SECONDS
+  ) {
     throw new Error('Firebase ID token issued in the future.');
   }
-  if (typeof payload.auth_time !== 'number' || payload.auth_time > nowSec + CLOCK_SKEW_SECONDS) {
+  if (
+    typeof payload.auth_time !== 'number' ||
+    !Number.isFinite(payload.auth_time) ||
+    payload.auth_time > nowSec + CLOCK_SKEW_SECONDS
+  ) {
     throw new Error('Firebase ID token auth_time is invalid.');
   }
   if (payload.aud !== projectId) {
@@ -379,7 +395,7 @@ export async function requireAllowedUser(): Promise<
       ok: false,
       response: NextResponse.json(
         { error: 'Your Google account is not on the household allow-list.', code: 'FORBIDDEN' },
-        { status: 403 }
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
       ),
     };
   }
@@ -387,7 +403,7 @@ export async function requireAllowedUser(): Promise<
     ok: false,
     response: NextResponse.json(
       { error: 'Please sign in to use FridgeKeeper.', code: 'UNAUTHORIZED' },
-      { status: 401 }
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
     ),
   };
 }

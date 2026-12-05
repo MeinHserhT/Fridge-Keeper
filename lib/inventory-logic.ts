@@ -774,7 +774,9 @@ export function roundQty(val: number): number {
 export function formatMoney(amount: number, currency: string = DEFAULT_CURRENCY): string {
   const code = (currency || DEFAULT_CURRENCY).toUpperCase();
   const zeroDecimal = ZERO_DECIMAL_CURRENCIES.has(code);
-  const formatted = amount.toLocaleString('en-US', {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  const sign = safeAmount < 0 ? '-' : '';
+  const formatted = Math.abs(safeAmount).toLocaleString('en-US', {
     minimumFractionDigits: zeroDecimal ? 0 : 2,
     maximumFractionDigits: zeroDecimal ? 0 : 2,
   });
@@ -790,9 +792,9 @@ export function formatMoney(amount: number, currency: string = DEFAULT_CURRENCY)
     GBP: '£',
   };
   const prefix = symbolMap[code];
-  if (code === 'VND') return `${formatted}₫`;
-  if (prefix) return `${prefix}${formatted}`;
-  return `${code} ${formatted}`;
+  if (code === 'VND') return `${sign}${formatted}₫`;
+  if (prefix) return `${sign}${prefix}${formatted}`;
+  return `${sign}${code} ${formatted}`;
 }
 
 export function getDisplayItemName(
@@ -1189,7 +1191,7 @@ export function computeSpendingInsights(
     for (const r of filteredReceipts) {
       const age = daysBetweenIso(r.purchaseDate, todayIso);
       if (age >= startAge && age <= endAge) {
-        sum += r.receiptTotal;
+        sum += Number.isFinite(r.receiptTotal) ? r.receiptTotal : 0;
       }
     }
     const label =
@@ -1223,7 +1225,7 @@ export function computeSpendingInsights(
     let sum = 0;
     for (const r of filteredReceipts) {
       if (r.purchaseDate.startsWith(prefix)) {
-        sum += r.receiptTotal;
+        sum += Number.isFinite(r.receiptTotal) ? r.receiptTotal : 0;
       }
     }
     monthlySeries.push({ label, amount: roundMoney(sum) });
@@ -1370,7 +1372,11 @@ export function parseImportedJsonState(raw: string):
         const category: FoodCategory = hasValidCat ? item.category : fallback!.category;
         const unit: GroceryUnit = VALID_UNITS.includes(item.unit) ? item.unit : 'pcs';
         const initialQuantity = Math.max(0.01, Number(item.initialQuantity) || Number(item.quantity) || 1);
-        const quantity = Math.max(0, Number.isFinite(Number(item.quantity)) ? Number(item.quantity) : initialQuantity);
+        const hasQuantity =
+          item.quantity !== null &&
+          (item.quantity as unknown) !== '' &&
+          Number.isFinite(Number(item.quantity));
+        const quantity = Math.max(0, hasQuantity ? Number(item.quantity) : initialQuantity);
         const savedZone = item.shelfZone;
         const shelfZone: ShelfZone =
           savedZone && VALID_SHELF_ZONES_BY_LOCATION[location].includes(savedZone)
@@ -1400,7 +1406,7 @@ export function parseImportedJsonState(raw: string):
             : today,
           shelfLifeDays: Math.max(
             1,
-            Math.min(1825, Math.round(Number(item.shelfLifeDays) || fallback!.shelfLifeDays))
+            Math.min(1825, Math.round(hasShelfLife ? Number(item.shelfLifeDays) : fallback!.shelfLifeDays))
           ),
           storeName: item.storeName ? String(item.storeName).slice(0, 80) : undefined,
           addedAt: String(item.addedAt || nowIso),
@@ -1669,8 +1675,10 @@ export function parseImportedCsvItems(
     const rawUnit = cleanCell(col('unit')) as GroceryUnit;
     const unit = VALID_UNITS.includes(rawUnit) ? rawUnit : 'pcs';
 
-    const qtyNum = Number(cleanCell(col('quantity')));
-    const initNum = Number(cleanCell(col('initialQuantity')));
+    const rawQtyStr = cleanCell(col('quantity'));
+    const rawInitStr = cleanCell(col('initialQuantity'));
+    const qtyNum = rawQtyStr === '' ? Number.NaN : Number(rawQtyStr);
+    const initNum = rawInitStr === '' ? Number.NaN : Number(rawInitStr);
     const quantity = Number.isFinite(qtyNum) && qtyNum >= 0 ? roundQty(qtyNum) : 1;
     const initialQuantity =
       Number.isFinite(initNum) && initNum > 0 ? roundQty(initNum) : Math.max(1, quantity);
@@ -1680,9 +1688,13 @@ export function parseImportedCsvItems(
     );
     const rawDate = cleanCell(col('purchaseDate'));
     const purchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today;
+    const rawShelfLife = Number(cleanCell(col('shelfLifeDays')));
     const shelfLifeDays = Math.max(
       1,
-      Number(cleanCell(col('shelfLifeDays'))) || fallback.shelfLifeDays
+      Math.min(
+        1825,
+        Math.round(Number.isFinite(rawShelfLife) && rawShelfLife >= 1 ? rawShelfLife : fallback.shelfLifeDays)
+      )
     );
 
     items.push({
@@ -2039,9 +2051,9 @@ export function mergeDraftIntoInventory(
     const origName = line.originalName.trim() || line.englishName.trim() || 'Grocery Item';
     const engName = line.englishName.trim() || origName;
     const vieName = line.vietnameseName?.trim() || undefined;
-    const addedQty = roundQty(Math.max(0.01, line.quantity));
-    const unitPrice = roundMoney(line.unitPrice);
-    const lineTotal = roundMoney(line.lineTotal);
+    const addedQty = roundQty(Math.max(0.01, Number.isFinite(line.quantity) ? line.quantity : 1));
+    const unitPrice = roundMoney(Math.max(0, Number.isFinite(line.unitPrice) ? line.unitPrice : 0));
+    const lineTotal = roundMoney(Math.max(0, Number.isFinite(line.lineTotal) ? line.lineTotal : 0));
     const lineKey = normalizePrintName(origName);
 
     receiptLines.push({
@@ -2129,7 +2141,9 @@ export function mergeDraftIntoInventory(
     storeName,
     purchaseDate: draft.purchaseDate,
     currency,
-    receiptTotal: roundMoney(draft.receiptTotal || itemsSum),
+    receiptTotal: roundMoney(
+      Number.isFinite(draft.receiptTotal) && draft.receiptTotal > 0 ? draft.receiptTotal : itemsSum
+    ),
     itemsSum,
     detectedLanguage: draft.detectedLanguage || 'en',
     itemCount: receiptLines.length,

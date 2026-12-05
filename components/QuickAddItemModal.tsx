@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import type {
   FoodCategory,
@@ -48,6 +48,7 @@ export default function QuickAddItemModal({
   onClose,
   onAddItem,
 }: QuickAddItemModalProps) {
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [quantityText, setQuantityText] = useState('1');
   const [unit, setUnit] = useState<GroceryUnit>('pcs');
@@ -60,6 +61,12 @@ export default function QuickAddItemModal({
   const [priceText, setPriceText] = useState('');
   const [hasEditedClassification, setHasEditedClassification] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const storageOptions = [
+    { value: 'FRIDGE', labelKey: 'scan.storageFridge' },
+    { value: 'FREEZER', labelKey: 'scan.storageFreezer' },
+    { value: 'CABINET', labelKey: 'scan.storageCabinet' },
+  ] as const satisfies readonly { value: StorageLocation; labelKey: 'scan.storageFridge' | 'scan.storageFreezer' | 'scan.storageCabinet' }[];
 
   const applyHeuristicSuggestion = (rawName: string) => {
     const trimmed = rawName.trim();
@@ -102,6 +109,7 @@ export default function QuickAddItemModal({
     const trimmedName = name.trim();
     if (!trimmedName) {
       setErrorMsg(t(locale, 'quickAdd.errNameRequired'));
+      nameInputRef.current?.focus();
       return;
     }
 
@@ -154,6 +162,9 @@ export default function QuickAddItemModal({
     onClose();
   };
 
+  const fieldClasses =
+    'w-full min-h-[44px] px-3 py-2 text-sm text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] transition-[border-color,box-shadow] duration-150 ui-ease';
+
   return (
     <Modal
       ariaLabelledBy="quick-add-modal-title"
@@ -161,54 +172,67 @@ export default function QuickAddItemModal({
       maxWidthClass="sm:max-w-lg"
       alignBottomOnMobile
     >
-      <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 border-b border-slate-100">
-        <div>
-          <h2 id="quick-add-modal-title" className="text-lg font-bold text-slate-900">
+      <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 border-b border-[var(--border-subtle)]">
+        <div className="min-w-0">
+          <h2
+            id="quick-add-modal-title"
+            className="text-lg font-bold tracking-tight text-[var(--text-primary)]"
+          >
             {t(locale, 'quickAdd.title')}
           </h2>
-          <p className="text-xs text-slate-600 mt-0.5">{t(locale, 'quickAdd.subtitle')}</p>
+          <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
+            {t(locale, 'quickAdd.subtitle')}
+          </p>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label={t(locale, 'quickAdd.closeAria')}
-          className="min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+          className="min-w-[44px] min-h-[44px] rounded-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center justify-center ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] shrink-0"
         >
-          <X className="w-5 h-5" />
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
+      <form onSubmit={handleSubmit} noValidate className="p-5 space-y-4 overflow-y-auto">
         {errorMsg && (
           <p
+            id="quick-add-name-error"
             role="alert"
-            className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-900"
+            className="rounded-[12px] bg-red-50 border border-red-200 px-3.5 py-2.5 text-[13px] font-medium text-red-900"
           >
             {errorMsg}
           </p>
         )}
 
-        <label className="block space-y-1">
-          <span className="text-xs font-semibold text-slate-700">
+        <label className="block space-y-1.5 min-w-0">
+          <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
             {t(locale, 'quickAdd.nameLabel')}
           </span>
           <input
+            ref={nameInputRef}
             type="text"
             autoFocus
             value={name}
+            aria-invalid={Boolean(errorMsg)}
+            aria-describedby={errorMsg ? 'quick-add-name-error' : undefined}
             onChange={(e) => {
               setName(e.target.value);
               if (errorMsg) setErrorMsg(null);
             }}
             onBlur={() => applyHeuristicSuggestion(name)}
             placeholder={t(locale, 'quickAdd.namePlaceholder')}
-            className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            className={`${fieldClasses} ${
+              errorMsg
+                ? 'border-red-400 hover:border-red-500 focus:ring-red-500 focus:border-red-500'
+                : ''
+            }`}
           />
         </label>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-700">
+          <label className="block space-y-1.5 min-w-0">
+            <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
               {t(locale, 'scan.colQty')}
             </span>
             <input
@@ -217,17 +241,17 @@ export default function QuickAddItemModal({
               min="0.01"
               value={quantityText}
               onChange={(e) => setQuantityText(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className={`${fieldClasses} tabular-nums`}
             />
           </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-700">
+          <label className="block space-y-1.5 min-w-0">
+            <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
               {t(locale, 'detail.editUnit')}
             </span>
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value as GroceryUnit)}
-              className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className={fieldClasses}
             >
               {VALID_UNITS.map((u) => (
                 <option key={u} value={u}>
@@ -238,29 +262,48 @@ export default function QuickAddItemModal({
           </label>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-700">
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <span
+              id="quick-add-location-label"
+              className="block text-[13px] font-semibold text-[var(--text-primary)]"
+            >
               {t(locale, 'detail.storageLocation')}
             </span>
-            <select
-              value={location}
-              onChange={(e) => handleLocationChange(e.target.value as StorageLocation)}
-              className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            <div
+              role="group"
+              aria-labelledby="quick-add-location-label"
+              className="grid grid-cols-3 gap-1 p-1 bg-[var(--bg-subtle)] rounded-[12px]"
             >
-              <option value="FRIDGE">{t(locale, 'detail.locFridge')}</option>
-              <option value="FREEZER">{t(locale, 'detail.locFreezer')}</option>
-              <option value="CABINET">{t(locale, 'detail.locCabinet')}</option>
-            </select>
-          </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-700">
+              {storageOptions.map((opt) => {
+                const active = location === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleLocationChange(opt.value)}
+                    className={`min-h-[44px] px-2.5 py-2 text-[13px] font-semibold rounded-[8px] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      active
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {t(locale, opt.labelKey)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <label className="block space-y-1.5 min-w-0">
+            <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
               {t(locale, 'detail.editCategory')}
             </span>
             <select
               value={category}
               onChange={(e) => handleCategoryChange(e.target.value as FoodCategory)}
-              className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className={fieldClasses}
             >
               {VALID_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -271,20 +314,20 @@ export default function QuickAddItemModal({
           </label>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-700">
+        <div className="grid grid-cols-2 sm:grid-cols-3 items-end gap-3">
+          <label className="block space-y-1.5 min-w-0 col-span-2 sm:col-span-1">
+            <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
               {t(locale, 'detail.editPurchaseDate')}
             </span>
             <input
               type="date"
               value={purchaseDate}
               onChange={(e) => setPurchaseDate(e.target.value)}
-              className="w-full min-h-[44px] px-2.5 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className={`${fieldClasses} tabular-nums`}
             />
           </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-700">
+          <label className="block space-y-1.5 min-w-0">
+            <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
               {t(locale, 'detail.editShelfLifeDays')}
             </span>
             <input
@@ -296,11 +339,11 @@ export default function QuickAddItemModal({
                 setHasEditedClassification(true);
                 setShelfLifeText(e.target.value);
               }}
-              className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className={`${fieldClasses} tabular-nums`}
             />
           </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-700">
+          <label className="block space-y-1.5 min-w-0">
+            <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
               {t(locale, 'quickAdd.priceOptional', { currency: defaultCurrency })}
             </span>
             <input
@@ -310,22 +353,22 @@ export default function QuickAddItemModal({
               value={priceText}
               onChange={(e) => setPriceText(e.target.value)}
               placeholder="0"
-              className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className={`${fieldClasses} tabular-nums`}
             />
           </label>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+            className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             {t(locale, 'common.cancel')}
           </button>
           <button
             type="submit"
-            className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 inline-flex items-center gap-1.5 transition-colors"
+            className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-[10px] bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] inline-flex items-center gap-1.5 ui-ease fk-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             {t(locale, 'quickAdd.submitBtn')}

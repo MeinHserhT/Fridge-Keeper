@@ -31,6 +31,7 @@ const ALLOWED_MIME_TYPES = new Set([
 // Stay safely under Vercel's 4.5 MB default request body limit (S2)
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 const MAX_BASE64_LENGTH = 4_000_000;
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
 
 export async function GET() {
   const auth = await requireAllowedUser();
@@ -55,6 +56,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const auth = await requireAllowedUser();
   if (!auth.ok) {
+    auth.response.headers.set('Cache-Control', 'no-store');
     return auth.response;
   }
 
@@ -67,7 +69,7 @@ export async function POST(req: NextRequest) {
           error: 'Receipt image is too large (max 4 MB). Please crop or retake the photo.',
           code: 'IMAGE_TOO_LARGE',
         },
-        { status: 413 }
+        { status: 413, headers: NO_STORE_HEADERS }
       );
     }
   }
@@ -80,7 +82,7 @@ export async function POST(req: NextRequest) {
           error: 'Receipt image is too large (max 4 MB). Please crop or retake the photo.',
           code: 'IMAGE_TOO_LARGE',
         },
-        { status: 413 }
+        { status: 413, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -98,14 +100,14 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json(
         { error: 'Invalid request body.', code: 'INVALID_BODY' },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
     if (typeof body?.imageBase64 !== 'string' || !body.imageBase64.trim()) {
       return NextResponse.json(
         { error: 'Please provide a receipt image to scan.', code: 'MISSING_IMAGE' },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -115,11 +117,12 @@ export async function POST(req: NextRequest) {
         ? body.mimeType.trim().toLowerCase()
         : 'image/jpeg';
 
-    const dataUrlMatch = rawBase64.match(/^data:([^;]+);base64,(.+)$/);
+    const dataUrlMatch = rawBase64.match(/^data:([^;]+);base64,([\s\S]+)$/);
     if (dataUrlMatch) {
-      mimeType = dataUrlMatch[1].toLowerCase();
+      mimeType = dataUrlMatch[1].trim().toLowerCase();
       rawBase64 = dataUrlMatch[2];
     }
+    rawBase64 = rawBase64.replace(/\s+/g, '');
 
     if (mimeType === 'image/jpg') {
       mimeType = 'image/jpeg';
@@ -131,7 +134,7 @@ export async function POST(req: NextRequest) {
           error: 'Unsupported image format. Please upload JPG, PNG, WebP, or HEIC.',
           code: 'UNSUPPORTED_FORMAT',
         },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -141,7 +144,7 @@ export async function POST(req: NextRequest) {
           error: 'Receipt image is too large (max 4 MB). Please crop or retake the photo.',
           code: 'IMAGE_TOO_LARGE',
         },
-        { status: 413 }
+        { status: 413, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -158,6 +161,7 @@ export async function POST(req: NextRequest) {
     if (cachedDraft) {
       const quota = await checkDailyReceiptScanQuota(userKey);
       const headers: Record<string, string> = {
+        'Cache-Control': 'no-store',
         'X-Receipt-Cache': 'HIT',
         'X-Receipt-Deduplicated': 'true',
       };
@@ -180,6 +184,7 @@ export async function POST(req: NextRequest) {
         {
           status: 429,
           headers: {
+            'Cache-Control': 'no-store',
             'Retry-After': String(quota.resetSeconds),
             'X-RateLimit-Limit': String(quota.limit),
             'X-RateLimit-Remaining': '0',
@@ -281,7 +286,7 @@ Follow every rule strictly:
           error: 'Could not read any text from this receipt photo. Please try a clearer photo.',
           code: 'EMPTY_RESPONSE',
         },
-        { status: 502 }
+        { status: 502, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -289,13 +294,18 @@ Follow every rule strictly:
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      return NextResponse.json(
-        {
-          error: 'Could not interpret the scan result. Please try again with a clearer photo.',
-          code: 'INVALID_RESPONSE',
-        },
-        { status: 502 }
-      );
+      const stripped = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      try {
+        parsed = JSON.parse(stripped);
+      } catch {
+        return NextResponse.json(
+          {
+            error: 'Could not interpret the scan result. Please try again with a clearer photo.',
+            code: 'INVALID_RESPONSE',
+          },
+          { status: 502, headers: NO_STORE_HEADERS }
+        );
+      }
     }
 
     const normalized = normalizeParsedReceiptDraft(parsed, fallbackDate);
@@ -306,12 +316,13 @@ Follow every rule strictly:
             'No grocery items were found in this receipt photo. Please try a clearer photo or enter items manually.',
           code: normalized.code === 'EMPTY_ITEMS' ? 'EMPTY_SCAN' : 'INVALID_RESPONSE',
         },
-        { status: 422 }
+        { status: 422, headers: NO_STORE_HEADERS }
       );
     }
 
     const recorded = await recordParsedReceiptScan(userKey, imageHash, normalized.draft);
     const headers: Record<string, string> = {
+      'Cache-Control': 'no-store',
       'X-Receipt-Cache': 'MISS',
       'X-Receipt-Deduplicated': recorded.deduplicated ? 'true' : 'false',
     };
@@ -331,7 +342,7 @@ Follow every rule strictly:
             'Receipt scanning is not configured on this server yet (missing GEMINI_API_KEY). You can still enter items manually.',
           code: 'API_KEY_MISSING',
         },
-        { status: 503 }
+        { status: 503, headers: NO_STORE_HEADERS }
       );
     }
     if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
@@ -340,7 +351,7 @@ Follow every rule strictly:
           error: 'Receipt scanning rate limit reached. Please wait a moment and try again.',
           code: 'RATE_LIMITED',
         },
-        { status: 429 }
+        { status: 429, headers: NO_STORE_HEADERS }
       );
     }
     return NextResponse.json(
@@ -348,7 +359,7 @@ Follow every rule strictly:
         error: 'Could not read this receipt image. Please try again or enter items manually.',
         code: 'SCAN_FAILED',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }
